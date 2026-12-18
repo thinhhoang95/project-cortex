@@ -62,7 +62,7 @@ export default function Header() {
     resourceDate,
   } = useSimStore();
   const pathname = usePathname();
-  const dynamicRadActive = pathname === '/rad-preview' || pathname === '/complexity';
+  const dynamicRadActive = pathname === '/dynamic-rad' || pathname === '/rad-preview' || pathname === '/complexity';
   const regulationActive = pathname === '/regulations' || pathname?.startsWith('/flows');
   const analyticsActive =
     pathname?.includes('/original_count') ||
@@ -296,6 +296,13 @@ export default function Header() {
                 {showDynamicRadDropdown && (
                   <div className="absolute left-0 top-full mt-2 w-52 glass-menu rounded-lg shadow-xl z-[2100]">
                     <Link
+                      href="/dynamic-rad"
+                      onClick={() => setShowDynamicRadDropdown(false)}
+                      className={menuItemClass(pathname === '/dynamic-rad', true)}
+                    >
+                      Rule Impact and Editing
+                    </Link>
+                    <Link
                       href="/rad-preview"
                       onClick={() => setShowDynamicRadDropdown(false)}
                       className={menuItemClass(pathname === '/rad-preview', true)}
@@ -389,6 +396,13 @@ export default function Header() {
                 {showMoreMenu && (
                   <div className="absolute left-0 top-full mt-2 flex w-48 flex-col glass-menu rounded-lg shadow-xl z-[2100]">
                     <p className="px-4 pt-1 pb-0.5 text-xs text-[var(--menu-text-muted)] uppercase tracking-wide">Dynamic RAD</p>
+                    <Link
+                      href="/dynamic-rad"
+                      onClick={() => setShowMoreMenu(false)}
+                      className={menuItemClass(pathname === '/dynamic-rad', true)}
+                    >
+                      Rule Impact and Editing
+                    </Link>
                     <Link
                       href="/rad-preview"
                       onClick={() => setShowMoreMenu(false)}
