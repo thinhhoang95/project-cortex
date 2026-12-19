@@ -95,7 +95,7 @@ export default function MapCanvas() {
         // Data
         const [sectors, tracks] = await Promise.all([
           loadSectors(resourcePaths.airspaceGeojson),
-          loadTrajectories(resourcePaths.flightsCsv)
+          loadTrajectories(resourcePaths.flights)
         ]);
         if (!loadGuard.isActive()) return;
 
@@ -140,7 +140,7 @@ export default function MapCanvas() {
         // Western Europe bounding box
         const [minX, minY, maxX, maxY] = [-10, 35, 20, 60];
         const margin = 2; // degrees
-        const filteredWaypoints = await loadWaypoints("/data/Waypoints.txt", [
+        const filteredWaypoints = await loadWaypoints([
           minX - margin,
           minY - margin,
           maxX + margin,

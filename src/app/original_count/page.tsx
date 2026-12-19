@@ -12,7 +12,7 @@ import TimeScaleControl from "@/components/TimeScaleControl";
 import TrafficVolumeInfoTooltip from "@/components/TrafficVolumeInfoTooltip";
 import TrafficOverloadBar, { TrafficOverloadDatum } from "@/components/TrafficOverloadBar";
 import TrafficVolumeShockwaves from "@/components/TrafficVolumeShockwaves";
-import SelectChevron from "@/components/SelectChevron";
+import Select from "@/components/Select";
 import { normalizeCapacity } from "@/lib/capacity";
 import { resolveHotspotColor } from "@/lib/hotspotColoring";
 import { formatShockwaveHorizonLabel } from "@/lib/trafficVolumeShockwaves";
@@ -352,17 +352,14 @@ export default function OriginalCountPage() {
                 </label>
                 <label className="flex flex-col gap-1.5">
                   <FieldLabel>Rank by</FieldLabel>
-                  <div className="relative">
-                    <select
-                      value={rankBy}
-                      onChange={(e) => setRankBy(e.currentTarget.value)}
-                      className={`${FIELD_CLASS} w-48 appearance-none pr-10`}
-                    >
-                      <option value="total_excess">Total Excess</option>
-                      <option value="total_count">Total Count</option>
-                    </select>
-                    <SelectChevron />
-                  </div>
+                  <Select
+                    value={rankBy}
+                    onChange={(e) => setRankBy(e.currentTarget.value)}
+                    className="w-48"
+                  >
+                    <option value="total_excess">Total Excess</option>
+                    <option value="total_count">Total Count</option>
+                  </Select>
                 </label>
                 <button
                   type="button"
@@ -472,20 +469,17 @@ export default function OriginalCountPage() {
                   </div>
                   <label className="flex w-full flex-col gap-1.5 sm:w-40">
                     <FieldLabel>Horizon</FieldLabel>
-                    <div className="relative">
-                      <select
-                        value={shockwaveHorizonMode}
-                        onChange={(e) => setShockwaveHorizonMode(e.currentTarget.value)}
-                        className={`${FIELD_CLASS} w-full appearance-none pr-10`}
-                      >
-                        {SHOCKWAVE_HORIZON_OPTIONS.map((option) => (
-                          <option key={`shockwave-${option.value}`} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                      <SelectChevron />
-                    </div>
+                    <Select
+                      value={shockwaveHorizonMode}
+                      onChange={(e) => setShockwaveHorizonMode(e.currentTarget.value)}
+                      className="w-full"
+                    >
+                      {SHOCKWAVE_HORIZON_OPTIONS.map((option) => (
+                        <option key={`shockwave-${option.value}`} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
                   </label>
                 </div>
                 <TrafficVolumeShockwaves

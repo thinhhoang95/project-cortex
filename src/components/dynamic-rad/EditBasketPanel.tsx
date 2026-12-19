@@ -1,12 +1,18 @@
 "use client";
 
-import { Minus, Pencil, ShoppingBasket, Trash2 } from "lucide-react";
+import { Ban, ListChecks, LoaderCircle, Minus, Pencil, Plus, RotateCcw, ShoppingBasket, ToggleLeft, ToggleRight, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
-import { BUTTON, MUTED, PANEL, PRIMARY, Switch } from "@/components/dynamic-rad/ui";
+import { FlightsButton } from "@/components/dynamic-rad/flightMarks";
+import { RuleShapeButton } from "@/components/dynamic-rad/ruleShapeMarks";
+import { BUTTON, IconText, MUTED, NM_ICON, PANEL, PRIMARY, Switch, Waiting } from "@/components/dynamic-rad/ui";
 import { EDIT_LABELS, formatNm, type BasketItem, type EditableAnnex } from "@/lib/dynamicRad";
 
+const EDIT_ICONS: Record<BasketItem["op"], LucideIcon> = { add: Plus, remove: Ban, change: Pencil };
+
 type Props = {
+  /** The base plan: the flights that a rule makes longer are those of this plan. */
+  plan: string;
   items: BasketItem[];
   annexes: EditableAnnex[];
   minimized: boolean;
@@ -26,9 +32,10 @@ type Props = {
 
 /** The rule edits that are computed together. */
 export default function EditBasketPanel(props: Props) {
-  const { items, annexes, minimized, onMinimize, onToggle, onToggleAll, onDelete, onEdit, onClear, onReset, onCheck, running, onShowRun } = props;
+  const { plan, items, annexes, minimized, onMinimize, onToggle, onToggleAll, onDelete, onEdit, onClear, onReset, onCheck, running, onShowRun } = props;
   const [asking, setAsking] = useState(false);
   const active = items.filter((item) => item.enabled).length;
+  const ToggleIcon = active < items.length ? ToggleRight : ToggleLeft;
 
   if (minimized) {
     return (
@@ -41,7 +48,7 @@ export default function EditBasketPanel(props: Props) {
         <ShoppingBasket aria-hidden="true" className="h-4 w-4" />
         Edit basket
         <span className="rounded-full bg-blue-600 px-2 text-xs tabular-nums">{active}</span>
-        {running && <span className={`text-xs ${MUTED}`}>{running}</span>}
+        {running && <Waiting className="text-xs">{running}</Waiting>}
       </button>
     );
   }
@@ -68,6 +75,7 @@ export default function EditBasketPanel(props: Props) {
         {items.map((item) => (
           <BasketRow
             key={item.key}
+            plan={plan}
             item={item}
             annex={annexes.find((annex) => annex.key === item.annex)}
             onToggle={onToggle}
@@ -80,6 +88,7 @@ export default function EditBasketPanel(props: Props) {
         <div className="mt-3 flex items-center gap-2 text-xs">
           <span className="flex-1">{items.length === 1 ? "Delete this edit?" : `Delete all ${items.length} edits?`}</span>
           <button type="button" className={BUTTON} onClick={() => setAsking(false)}>
+            <Undo2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             Keep
           </button>
           <button
@@ -90,6 +99,7 @@ export default function EditBasketPanel(props: Props) {
               setAsking(false);
             }}
           >
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             Delete all
           </button>
         </div>
@@ -98,34 +108,39 @@ export default function EditBasketPanel(props: Props) {
           {items.length > 0 && (
             <>
               <button type="button" className={BUTTON} onClick={() => onToggleAll(active < items.length)}>
+                <ToggleIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 {active < items.length ? "All on" : "All off"}
               </button>
               <button type="button" className={BUTTON} onClick={() => setAsking(true)}>
+                <Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 Clear
               </button>
             </>
           )}
           {onReset && (
             <button type="button" className={BUTTON} onClick={onReset} title="Put back the edits that the plan on the map was computed with">
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               Reset to the computed edits
             </button>
           )}
         </div>
       )}
       <button type="button" className={`${PRIMARY} mt-3 w-full`} onClick={running ? onShowRun : onCheck} disabled={!running && !active}>
-        {running ? `Computing: ${running}` : "Check affected flights"}
+        {running ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <ListChecks aria-hidden="true" className="h-4 w-4" />}
+        {running ? <Waiting>{`Computing: ${running}`}</Waiting> : "Check affected flights"}
       </button>
     </section>
   );
 }
 
 function BasketRow({
+  plan,
   item,
   annex,
   onToggle,
   onDelete,
   onEdit,
-}: { item: BasketItem; annex: EditableAnnex | undefined } & Pick<Props, "onToggle" | "onDelete" | "onEdit">) {
+}: { item: BasketItem; annex: EditableAnnex | undefined } & Pick<Props, "plan" | "onToggle" | "onDelete" | "onEdit">) {
   const label = (key: string) => annex?.columns.find((column) => column.key === key)?.label ?? key;
   return (
     <li className="py-2.5">
@@ -134,12 +149,26 @@ function BasketRow({
         <div className={`min-w-0 flex-1 ${item.enabled ? "" : "opacity-50"}`}>
           <p className="truncate text-sm">
             <span className="font-mono font-semibold">{item.ruleId}</span>
+            {/* a rule that is only being added is not in the workbook yet, so there is nothing to read its parts from */}
+            {item.op !== "add" && <RuleShapeButton rule={item.ruleId} className="ml-1.5 align-middle" />}
             <span className={`ml-2 text-xs ${MUTED}`}>
-              {EDIT_LABELS[item.op]}, {item.annex}
-              {item.place && `, ${item.place}`}
-              {item.nm > 0 && `, ${formatNm(item.nm)} NM`}
+              <IconText icon={EDIT_ICONS[item.op]}>
+                {EDIT_LABELS[item.op]}, {item.annex}
+                {item.place && `, ${item.place}`}
+              </IconText>
+              {item.nm > 0 && (
+                <IconText icon={NM_ICON} title="Share of the extra miles" className="ml-2">
+                  {formatNm(item.nm)} NM
+                </IconText>
+              )}
             </span>
           </p>
+          {item.op !== "add" && item.flights > 0 && (
+            <p className="mt-0.5 text-[11px]">
+              <FlightsButton target={{ plan, rule: item.ruleId, label: item.ruleId }} count={item.flights} />
+              <span className={`ml-1.5 ${MUTED}`}>made longer by it in the base plan</span>
+            </p>
+          )}
         </div>
         <button
           type="button"

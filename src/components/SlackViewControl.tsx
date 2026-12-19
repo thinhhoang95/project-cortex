@@ -1,6 +1,7 @@
 "use client";
 import { Minus, Plus, X } from "lucide-react";
 import { useEffect } from "react";
+import Select from "@/components/Select";
 import { useSimStore } from "@/components/useSimStore";
 import { isSlackOverlayEligible } from "@/lib/slackOverlay";
 
@@ -86,10 +87,11 @@ export default function SlackViewControl({
       </button>
       <div className="w-px h-4 bg-white/30"></div>
       <span className="px-2 text-gray-300">Delay</span>
-      <select
+      <Select
         value={deltaMin}
         onChange={(e) => setDeltaMin(Number(e.target.value))}
-        className="bg-transparent text-xs focus:outline-none pl-3 pr-1 py-1 rounded-md text-white hover:bg-white/10"
+        bare
+        size="sm"
         title="Additional shift in minutes"
       >
         {(() => {
@@ -98,10 +100,10 @@ export default function SlackViewControl({
           for (let m = -25; m <= 25; m += 5) opts.push(m);
           const uniqueSorted = Array.from(new Set(opts)).sort((a,b) => a - b);
           return uniqueSorted.map((m) => (
-            <option key={m} value={m} className="bg-slate-800 text-white">{m}</option>
+            <option key={m} value={m}>{m}</option>
           ));
         })()}
-      </select>
+      </Select>
       {isFetchingSlack && (
         <div className="ml-2 h-2 w-2 rounded-full bg-white/70 animate-pulse" title="Loading slack..." />
       )}

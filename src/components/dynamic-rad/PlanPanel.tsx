@@ -1,6 +1,9 @@
 "use client";
 
-import { BUTTON, JobProgress, MUTED, PRIMARY, Problem, Segmented } from "@/components/dynamic-rad/ui";
+import { ChartColumn, History, Layers, Play, Sparkles, type LucideIcon } from "lucide-react";
+
+import Select from "@/components/Select";
+import { BUTTON, FLIGHTS_ICON, IconText, JobProgress, MUTED, NM_ICON, PRIMARY, Problem, RULES_ICON, Segmented } from "@/components/dynamic-rad/ui";
 import { isActive } from "@/components/dynamic-rad/useRadJob";
 import {
   formatCount,
@@ -26,14 +29,11 @@ type Props = {
   /** Null while the routes are loading. */
   newRoutes: number | null;
   onResults: () => void;
-  /** How many flights a preview has marked on the map. */
-  marked: number;
-  onUnmark: () => void;
 };
 
 /** Which plan the map shows, and how much longer its routes are because of the RAD. */
 export default function PlanPanel(props: Props) {
-  const { status, plan, base, onPlan, side, onSide, totals, baseTotals, prepare, newRoutes, onResults, marked, onUnmark } = props;
+  const { status, plan, base, onPlan, side, onSide, totals, baseTotals, prepare, newRoutes, onResults } = props;
   const bases = status.plans.filter((item) => !item.base && item.attribution);
 
   if (!plan || !base) {
@@ -54,14 +54,9 @@ export default function PlanPanel(props: Props) {
     <div className="space-y-3">
       <div>
         <label htmlFor="rad-plan" className={`mb-1 block text-xs ${MUTED}`}>
-          Routes and rule shares of
+          <IconText icon={Layers}>Routes and rule shares of</IconText>
         </label>
-        <select
-          id="rad-plan"
-          value={plan.plan}
-          onChange={(event) => onPlan(event.target.value)}
-          className="w-full rounded-lg border border-white/20 bg-slate-800 px-2 py-2 text-sm text-white focus:border-white/50 focus:outline-none"
-        >
+        <Select id="rad-plan" value={plan.plan} onChange={(event) => onPlan(event.target.value)} className="w-full">
           {bases.map((item) => (
             <optgroup key={item.plan} label={item.limit ? "Sample" : "Full day"}>
               <option value={item.plan}>{planName(item)}</option>
@@ -74,7 +69,7 @@ export default function PlanPanel(props: Props) {
                 ))}
             </optgroup>
           ))}
-        </select>
+        </Select>
       </div>
       {plan.base && plan.ready && base.ready && (
         <div className="space-y-2">
@@ -83,24 +78,18 @@ export default function PlanPanel(props: Props) {
             value={side}
             onChange={onSide}
             options={[
-              { value: "before", label: "Before the edits" },
-              { value: "after", label: "After the edits" },
+              { value: "before", label: "Before the edits", icon: History },
+              { value: "after", label: "After the edits", icon: Sparkles },
             ]}
           />
           <div className="flex items-center gap-2 text-[11px]">
-            {side === "after" ? (
-              <>
-                <span aria-hidden="true" className="h-0.5 w-5 shrink-0 bg-slate-50" />
-                <span>
-                  {newRoutes === null ? "" : `${formatCount(newRoutes)} `}new {newRoutes === 1 ? "route" : "routes"}
-                </span>
-                <span aria-hidden="true" className="ml-2 w-5 shrink-0 border-t-2 border-dashed border-slate-400" />
-                <span className={MUTED}>where they were</span>
-              </>
-            ) : (
-              <span className={MUTED}>The map shows the base plan.</span>
-            )}
+            <span className={MUTED}>
+              {side === "before"
+                ? "The map shows the base plan."
+                : `${newRoutes === null ? "" : `${formatCount(newRoutes)} `}new ${newRoutes === 1 ? "route" : "routes"} on the map.`}
+            </span>
             <button type="button" className={`${BUTTON} ml-auto`} onClick={onResults}>
+              <ChartColumn aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               Open results
             </button>
           </div>
@@ -109,6 +98,7 @@ export default function PlanPanel(props: Props) {
       {totals && (
         <dl className="grid grid-cols-3 gap-2 text-center">
           <Figure
+            icon={NM_ICON}
             label="Extra miles"
             value={formatNm(totals.gap_nm)}
             note={
@@ -117,23 +107,14 @@ export default function PlanPanel(props: Props) {
                 : `${totals.gap_pct.toFixed(1)}% of the distance`
             }
           />
-          <Figure label="Flights made longer" value={formatCount(totals.flights_with_gap)} note={`of ${formatCount(totals.flights)}`} />
-          <Figure label="Rules with a share" value={formatCount(totals.rules)} note="" />
+          <Figure icon={FLIGHTS_ICON} label="Flights made longer" value={formatCount(totals.flights_with_gap)} note={`of ${formatCount(totals.flights)}`} />
+          <Figure icon={RULES_ICON} label="Rules with a share" value={formatCount(totals.rules)} note="" />
         </dl>
       )}
       {totals && (
         <p className={`text-[11px] ${MUTED}`}>
           Extra miles: how much longer the best route is that keeps the RAD than the best one without its rules.
         </p>
-      )}
-      {marked > 0 && (
-        <div className="flex items-center gap-2 text-[11px]">
-          <span aria-hidden="true" className="h-0.5 w-5 shrink-0 bg-amber-400" />
-          <span className="flex-1">{formatCount(marked)} affected flights, with the routes they have now</span>
-          <button type="button" className={BUTTON} onClick={onUnmark}>
-            Hide
-          </button>
-        </div>
       )}
       {prepare.error && <Problem>{prepare.error}</Problem>}
       {prepare.job?.status === "failed" && <Problem>{prepare.job.error ?? "The preparation failed."}</Problem>}
@@ -148,6 +129,7 @@ export default function PlanPanel(props: Props) {
                 : "This plan has not been prepared for the map yet. That is done once per plan and takes some minutes for a full day."}
             </p>
             <button type="button" className={`${PRIMARY} w-full`} onClick={() => prepare.onStart(unready.plan)}>
+              <Play aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               {unready.ready ? "Make the counts" : "Prepare the plan"}
             </button>
           </div>
@@ -157,11 +139,14 @@ export default function PlanPanel(props: Props) {
   );
 }
 
-function Figure({ label, value, note }: { label: string; value: string; note: string }) {
+function Figure({ icon: Icon, label, value, note }: { icon: LucideIcon; label: string; value: string; note: string }) {
   return (
     <div className="rounded-lg border border-white/10 bg-white/5 px-1.5 py-2">
       <dt className={`text-[11px] ${MUTED}`}>{label}</dt>
-      <dd className="text-base font-semibold">{value}</dd>
+      <dd className="flex items-center justify-center gap-1.5 text-base font-semibold">
+        <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-white/60" />
+        {value}
+      </dd>
       <dd className={`text-[10px] ${MUTED}`}>{note}</dd>
     </div>
   );

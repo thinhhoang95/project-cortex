@@ -1,7 +1,8 @@
 "use client";
 
-import { ChevronDown, CloudRain, MapPin, MessageCircle, Share2, Square, Tag } from "lucide-react";
+import { CloudRain, MapPin, MessageCircle, Share2, Square, Tag } from "lucide-react";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import Select from "@/components/Select";
 import FlightLevelRangeControl from "@/components/FlightLevelRangeControl";
 import FlightLineLabelPopover from "@/components/FlightLineLabelPopover";
 import ResourceDateSelectorPanel from "@/components/ResourceDateSelectorPanel";
@@ -166,20 +167,17 @@ export default function ViewOptionsControl({
           <div className="flex items-center gap-2">
             {/* Weather icon */}
             <CloudRain className="w-5 h-5 text-white/90" strokeWidth="2" aria-hidden="true" />
-            {/* Sleek dropdown: no border, custom chevron */}
-            <div className="relative inline-flex items-center">
-              <select
-                className="appearance-none bg-transparent border-0 text-white/90 hover:text-white pr-6 pl-1 py-1 text-xs focus:outline-none focus:ring-0"
-                value={weatherOverlay}
-                onChange={(e) => setWeatherOverlay(e.currentTarget.value as any)}
-                aria-label="Weather Overlay"
-                title="Weather Overlay"
-              >
-                <option className="bg-slate-800 text-white" value="none">Weather Overlay</option>
-                <option className="bg-slate-800 text-white" value="surface-precip">Surface Precip.</option>
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-0 mr-0.5 w-4 h-4 text-white/70" aria-hidden="true" />
-            </div>
+            <Select
+              bare
+              size="sm"
+              value={weatherOverlay}
+              onChange={(e) => setWeatherOverlay(e.currentTarget.value as any)}
+              aria-label="Weather Overlay"
+              title="Weather Overlay"
+            >
+              <option value="none">Weather Overlay</option>
+              <option value="surface-precip">Surface Precip.</option>
+            </Select>
           </div>
         </div>
 

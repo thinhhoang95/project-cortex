@@ -1,7 +1,7 @@
 "use client";
 import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, useEffect } from "react";
-import SelectChevron from "@/components/SelectChevron";
+import Select from "@/components/Select";
 import { Slider } from "@/components/Slider";
 import ScenarioEditorDialog from "./ScenarioEditorDialog";
 import { Scenario } from "@/types/scenarios";
@@ -106,27 +106,24 @@ export default function PredictionSettingsPanel({
             <h2 className="font-semibold mb-3">Simulation Settings</h2>
             <div className="space-y-3">
               <FormField label="Prediction Model">
-                <div className="relative">
-                  <select
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    className="w-full appearance-none pl-3 pr-10 py-2 rounded-lg bg-white/10 border border-white/20 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-400/50 focus:border-transparent [&>option]:bg-slate-800 [&>option]:text-white"
-                  >
-                    <option value="SilverDrizzle 2023">
-                      silver_drizzle_2023
-                    </option>
-                  </select>
-                  <SelectChevron />
-                </div>
+                <Select
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="w-full"
+                >
+                  <option value="SilverDrizzle 2023">
+                    silver_drizzle_2023
+                  </option>
+                </Select>
               </FormField>
 
               <FormField label="Operational Scenario">
                 <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <select
+                  <div className="flex-1">
+                    <Select
                       value={selectedScenarioId}
                       onChange={(e) => setSelectedScenarioId(e.target.value)}
-                      className="w-full appearance-none pl-3 pr-10 py-2 rounded-lg bg-white/10 border border-white/20 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-400/50 focus:border-transparent [&>option]:bg-slate-800 [&>option]:text-white"
+                      className="w-full"
                     >
                       <option value="default">-</option>
                       {scenarios.map((s) => (
@@ -134,8 +131,7 @@ export default function PredictionSettingsPanel({
                           {s.name}
                         </option>
                       ))}
-                    </select>
-                    <SelectChevron />
+                    </Select>
                   </div>
                   <button
                     onClick={handleNewScenario}
@@ -208,20 +204,17 @@ export default function PredictionSettingsPanel({
                 </FormField>
 
                 <FormField label="Reporting value">
-                  <div className="relative">
-                    <select
-                      value={reportingValue}
-                      onChange={(e) => setReportingValue(e.target.value)}
-                      className="w-full appearance-none pl-3 pr-10 py-2 rounded-lg bg-white/10 border border-white/20 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-400/50 focus:border-transparent [&>option]:bg-slate-800 [&>option]:text-white"
-                    >
-                      {reportingOptions.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                    <SelectChevron />
-                  </div>
+                  <Select
+                    value={reportingValue}
+                    onChange={(e) => setReportingValue(e.target.value)}
+                    className="w-full"
+                  >
+                    {reportingOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </Select>
                 </FormField>
               </div>
             </div>

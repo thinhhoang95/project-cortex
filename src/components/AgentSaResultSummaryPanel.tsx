@@ -22,6 +22,7 @@ import {
 import OccupancyPrePostPanel, {
   type OccupancyPrePostSortMode,
 } from '@/components/OccupancyPrePostPanel';
+import Select from "@/components/Select";
 import OdDelayAttributionPanel from '@/components/OdDelayAttributionPanel';
 import PerAccDelayAttributionPanel from '@/components/PerAccDelayAttributionPanel';
 import ShimmeringText from '@/components/ShimmeringText';
@@ -941,8 +942,9 @@ export default function AgentSaResultSummaryPanel({
 	                />
 	              </div>
 	              <div className="flex items-center justify-start gap-2 lg:justify-end">
-	                <select
-	                  className="h-[40px] rounded-md border border-white/20 bg-white/10 px-3 text-[12px] text-white/90 focus:outline-none"
+	                <Select
+	                  size="sm"
+	                  className="h-[40px]"
 	                  value={occSortMode}
 	                  aria-label={`${isGa ? 'GA' : 'SA'} occupancy histogram sort`}
 	                  onChange={(e) =>
@@ -997,7 +999,7 @@ export default function AgentSaResultSummaryPanel({
 	                  >
 	                    By Exceedances
 	                  </option>
-	                </select>
+	                </Select>
 	              </div>
 	              <div className="text-xs text-white/55">
 	                View {viewFrom} → {viewTo}

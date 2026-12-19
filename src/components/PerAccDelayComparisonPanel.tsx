@@ -14,6 +14,7 @@ import {
 import type { RegulationPlanPerAccAttribMode } from "@/lib/models";
 import { PER_ACC_ATTRIB_MODE_OPTIONS } from "@/lib/perAccAttribution";
 import type { StoredPerAccAttribByMode } from "@/lib/perAccComparison";
+import Select from "@/components/Select";
 
 type ComparisonSnapshot = {
   id: string;
@@ -125,9 +126,9 @@ export default function PerAccDelayComparisonPanel({
           <div className="text-sm text-white/70">{modeLabel}</div>
         </div>
         <div className="flex items-center gap-3 text-[11px] text-white/60">
-          <select
+          <Select
             aria-label="Select ACC delay attribution mode"
-            className="h-8 px-3 rounded-md bg-white/10 border border-white/20 text-white/80 hover:bg-white/15 transition-colors text-[12px]"
+            size="sm"
             value={mode}
             onChange={(event) => onModeChange(event.currentTarget.value as RegulationPlanPerAccAttribMode)}
           >
@@ -136,7 +137,7 @@ export default function PerAccDelayComparisonPanel({
                 {option.label}
               </option>
             ))}
-          </select>
+          </Select>
           <div>
             {chartData.length > 0
               ? `Top ${chartData.length} ACC${chartData.length === 1 ? "" : "s"} by attributed delay`

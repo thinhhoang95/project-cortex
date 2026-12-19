@@ -3,6 +3,7 @@
 import { CircleAlert, CircleCheck, CircleX } from "lucide-react";
 import type { ChangeEvent } from "react";
 
+import Select from "@/components/Select";
 import ShimmeringText from "@/components/ShimmeringText";
 import {
   RAD_PREVIEW_SEARCH_FIELDS,
@@ -202,22 +203,22 @@ export default function RadPreviewRuleBrowserPanel({
                 <label htmlFor="rad-preview-sort" className="text-xs font-medium text-white/75">
                   Sort
                 </label>
-                <select
+                <Select
                   id="rad-preview-sort"
                   value={sortMode}
                   onChange={(event) => onSortModeChange(event.currentTarget.value as RadPreviewSortMode)}
-                  className="rounded-md border border-white/20 bg-white/10 px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-white/30"
+                  size="sm"
                 >
-                  <option value="default" className="bg-slate-900 text-white">
+                  <option value="default">
                     Default
                   </option>
-                  <option value="L" className="bg-slate-900 text-white">
+                  <option value="L">
                     L flights
                   </option>
-                  <option value="I" className="bg-slate-900 text-white">
+                  <option value="I">
                     I flights
                   </option>
-                </select>
+                </Select>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-white/75">Unsupported</span>

@@ -3,6 +3,7 @@
 import { Check, ListChecks, Pencil, Plus, Settings, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Trash2, X } from "lucide-react";
+import Select from "@/components/Select";
 import GlobalTVBasket from "@/components/GlobalTVBasket";
 import ModalDialog from "@/components/ModalDialog";
 import { useGlobalTVBasketStore } from "@/components/useGlobalTVBasketStore";
@@ -100,15 +101,15 @@ function UnitSelect({
   ariaLabel: string;
 }) {
   return (
-    <select
+    <Select
       value={value}
       onChange={(event) => onChange(event.target.value as HotspotThresholdUnit)}
-      className={`${inputClass} w-auto min-w-44`}
+      className="w-auto min-w-44"
       aria-label={ariaLabel}
     >
       <option value="percentage">Percentage of capacity</option>
       <option value="absolute">Absolute traffic volume</option>
-    </select>
+    </Select>
   );
 }
 

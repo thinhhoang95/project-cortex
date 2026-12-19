@@ -2,6 +2,7 @@
 
 import { Download, Plus, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import Select from "@/components/Select";
 import { useResourceDateGuard } from "@/components/useResourceDateGuard";
 import Header from "@/components/Header";
 import TimeScaleControl from "@/components/TimeScaleControl";
@@ -30,7 +31,7 @@ import { useHotspotSettingsStore } from "@/components/useHotspotSettingsStore";
 import { resolveHotspotColor } from "@/lib/hotspotColoring";
 import { loadTrajectories } from "@/lib/flights";
 import { buildUniqueCallsignIndex } from "@/lib/flightIdentity";
-import { getFlightsCsvPath } from "@/lib/dataPaths";
+import { getResourcePathsForDate } from "@/lib/dataPaths";
 import { normalizeCapacity } from "@/lib/capacity";
 import { hhmmToMinutesSafe, minutesToHHMM, binIndexToRangeLabel } from "@/lib/time";
 import { formatSeeMoreLabel } from "@/lib/seeMoreLess";
@@ -363,7 +364,7 @@ export default function SolutionComparisonPage() {
     (async () => {
       try {
         if (!resourceDate) throw new Error("No resource date selected");
-        const tracks = await loadTrajectories(getFlightsCsvPath(resourceDate));
+        const tracks = await loadTrajectories(getResourcePathsForDate(resourceDate).flights);
         if (cancelled) return;
         setBaselineFlights(tracks);
       } catch (e) {
@@ -1877,15 +1878,15 @@ export default function SolutionComparisonPage() {
                       />
                       min
                     </label>
-                    <select
+                    <Select
                       value={flightSort}
                       onChange={(e) => setFlightSort(e.currentTarget.value as FlightSortMode)}
-                      className="px-2 py-1 rounded-md bg-white/10 border border-white/20 text-white"
+                      size="sm"
                     >
                       <option value="max">Sort by max delay</option>
                       <option value="diff">Sort by diff</option>
                       <option value="callsign">Sort by callsign</option>
-                    </select>
+                    </Select>
                     <FlightStatisticsButton
                       flightIds={flightRows.map((row) => row.flightId)}
                       buttonClassName="border-white/20 text-white/80"
@@ -2028,15 +2029,15 @@ export default function SolutionComparisonPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                           <div className="text-[11px] uppercase tracking-wider text-white/60">Airport delay comparison</div>
                           <div className="flex items-center gap-3 text-[11px] text-white/60">
-                            <select
+                            <Select
                               aria-label="Select airport comparison metric"
-                              className="h-8 px-3 rounded-md bg-white/10 border border-white/20 text-white/80 hover:bg-white/15 transition-colors text-[12px]"
+                              size="sm"
                               value={airportChartMetric}
                               onChange={(event) => setAirportChartMetric(event.currentTarget.value as 'delay' | 'flights')}
                             >
                               <option value="delay">Total delay (min)</option>
                               <option value="flights">Delayed flights</option>
-                            </select>
+                            </Select>
                             <div>{airportChartSummaryText}</div>
                           </div>
                         </div>
@@ -2245,19 +2246,19 @@ export default function SolutionComparisonPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <h2 className="text-lg font-semibold text-white">Traffic volume occupancy</h2>
               <div className="flex flex-wrap items-center gap-3 text-[12px] text-white/70 justify-end w-full sm:w-auto">
-                <select
+                <Select
                   value={tvScope}
                   onChange={(e) => { setTvScope(e.currentTarget.value as OccupancyScope); setVisibleTvCount(6); }}
-                  className="h-[42px] px-3 rounded-md bg-white/10 border border-white/20 text-white"
+                  className="h-[42px]"
                 >
                   <option value="aggregate">Aggregate occupancy</option>
                   <option value="targets">Target TVs (post-opt)</option>
                   <option value="ripples">Ripple TVs (post-opt)</option>
-                </select>
-                <select
+                </Select>
+                <Select
                   value={tvSort}
                   onChange={(e) => setTvSort(e.currentTarget.value as TvSortMode)}
-                  className="h-[42px] px-3 rounded-md bg-white/10 border border-white/20 text-white"
+                  className="h-[42px]"
                 >
                   <option value="exceedance">Sort by exceedance</option>
                   <option value="peak">Sort by peak</option>
@@ -2302,7 +2303,7 @@ export default function SolutionComparisonPage() {
                       {option.label}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <div className="min-w-[220px] sm:min-w-[260px] w-full sm:w-[260px]">
                   <MultiSelectWithChips
                     options={tvFilterOptions}
@@ -2320,17 +2321,17 @@ export default function SolutionComparisonPage() {
                 {tvScope === "aggregate" && alignedSnapshots.length > 0 && (
                   <div className="flex items-center gap-2 text-[11px] text-white/60">
                     <span>Snapshot</span>
-                    <select
+                    <Select
                       value={selectedReliefSnapshot?.id || ""}
                       onChange={(e) => setReliefSnapshotId(e.currentTarget.value)}
-                      className="h-8 px-2 rounded-md bg-white/10 border border-white/20 text-white/90"
+                      size="sm"
                     >
                       {alignedSnapshots.map((snap) => (
                         <option key={`relief-${snap.id}`} value={snap.id}>
                           {snap.description || "Untitled"}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 )}
               </div>

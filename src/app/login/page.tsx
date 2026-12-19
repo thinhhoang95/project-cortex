@@ -38,7 +38,7 @@ export default function LoginPage() {
           {/* Left: Illustration */}
           <div className="relative hidden md:block">
             <Image
-              src="/assets/DSC_0320.png"
+              src="/assets/DSC_03201.png"
               width={512}
               height={768}
               

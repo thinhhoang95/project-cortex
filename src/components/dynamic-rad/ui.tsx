@@ -1,9 +1,29 @@
 "use client";
 
-import { Search } from "lucide-react";
+import {
+  CircleAlert,
+  CircleDot,
+  CornerUpRight,
+  Gauge,
+  Hexagon,
+  MoveVertical,
+  Plane,
+  Radar,
+  RefreshCw,
+  Ruler,
+  ScrollText,
+  Search,
+  Target,
+  TowerControl,
+  TriangleAlert,
+  Waypoints,
+  type LucideIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { RadJob } from "@/lib/dynamicRad";
+import AppSelect from "@/components/Select";
+import ShimmeringText from "@/components/ShimmeringText";
+import type { KindGroup, RadJob } from "@/lib/dynamicRad";
 
 // Small pieces that the panels and dialogs of the Dynamic RAD page share.
 
@@ -15,6 +35,40 @@ export const PRIMARY =
 export const FIELD =
   "w-full rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm text-white placeholder:text-white/50 focus:border-white/50 focus:outline-none";
 export const MUTED = "text-white/60";
+
+/** One icon per quantity and per kind of place, the same one everywhere on the page. */
+export const NM_ICON = Ruler;
+export const FLIGHTS_ICON = Plane;
+export const RULES_ICON = ScrollText;
+export const GROUP_ICONS: Record<KindGroup, LucideIcon> = { area: Hexagon, route: Waypoints, aerodrome: TowerControl };
+/** One icon per complexity count, by its key. The three conflict counts share one, as the two nearness counts do. */
+const METRIC_ICONS: Record<string, LucideIcon> = {
+  td: Plane,
+  hc: CornerUpRight,
+  sc_groundspeed_proxy: Gauge,
+  ac_segment: MoveVertical,
+  md5_raw: Target,
+  md10_raw: CircleDot,
+};
+
+export function metricIcon(key: string): LucideIcon {
+  return METRIC_ICONS[key] ?? Radar;
+}
+
+/** Text for something that takes time: a band of shade runs through it while the page waits. */
+export function Waiting({ children, className = "" }: { children: string; className?: string }) {
+  return <ShimmeringText text={children} className={`![font-weight:inherit] ${className}`} />;
+}
+
+/** A small icon and the text it belongs to, kept on one line. */
+export function IconText({ icon: Icon, children, className = "", title }: { icon: LucideIcon; children: ReactNode; className?: string; title?: string }) {
+  return (
+    <span title={title} className={`inline-flex items-center gap-1 whitespace-nowrap ${className}`}>
+      <Icon aria-hidden="true" className="h-[1.1em] w-[1.1em] shrink-0 opacity-75" />
+      <span>{children}</span>
+    </span>
+  );
+}
 
 export function SearchBox({
   value,
@@ -56,18 +110,13 @@ export function Select<T extends string>({
   className?: string;
 }) {
   return (
-    <select
-      value={value}
-      onChange={(event) => onChange(event.target.value as T)}
-      aria-label={label}
-      className={`min-w-0 rounded-lg border border-white/20 bg-slate-800 px-2 py-1.5 text-xs text-white focus:border-white/50 focus:outline-none ${className}`}
-    >
+    <AppSelect size="sm" value={value} onChange={(event) => onChange(event.target.value as T)} aria-label={label} className={className}>
       {options.map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}
         </option>
       ))}
-    </select>
+    </AppSelect>
   );
 }
 
@@ -79,7 +128,7 @@ export function Segmented<T extends string>({
 }: {
   value: T;
   onChange: (value: NoInfer<T>) => void;
-  options: { value: NoInfer<T>; label: ReactNode; title?: string }[];
+  options: { value: NoInfer<T>; label: ReactNode; icon?: LucideIcon; title?: string }[];
   label: string;
 }) {
   return (
@@ -91,10 +140,11 @@ export function Segmented<T extends string>({
           title={option.title}
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
-          className={`flex-1 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+          className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
             option.value === value ? "bg-white/25 text-white" : "text-white/65 hover:text-white"
           }`}
         >
+          {option.icon && <option.icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           {option.label}
         </button>
       ))}
@@ -125,12 +175,18 @@ export function Switch({ on, onChange, label }: { on: boolean; onChange: () => v
 export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   return (
     <div role="alert" className="rounded-lg border border-red-400/40 bg-red-500/15 px-3 py-2 text-xs text-red-100">
-      {children}
-      {onRetry && (
-        <button type="button" onClick={onRetry} className="ml-2 underline underline-offset-2 hover:text-white">
-          Try again
-        </button>
-      )}
+      <div className="flex items-start gap-2">
+        <CircleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+        <div className="min-w-0">
+          {children}
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="ml-2 inline-flex items-center gap-1 underline underline-offset-2 hover:text-white">
+              <RefreshCw aria-hidden="true" className="h-3 w-3" />
+              Try again
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -140,7 +196,10 @@ export function Notes({ items }: { items: string[] }) {
   return (
     <ul className="space-y-1.5 rounded-lg border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-50">
       {items.map((item) => (
-        <li key={item}>{item}</li>
+        <li key={item} className="flex items-start gap-2">
+          <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0">{item}</span>
+        </li>
       ))}
     </ul>
   );
@@ -168,7 +227,7 @@ export function JobProgress({ job }: { job: RadJob }) {
                         : "border-white/40"
                 }`}
               />
-              <span className={running ? "text-white" : MUTED}>{stage.label}</span>
+              {running ? <Waiting>{stage.label}</Waiting> : <span className={MUTED}>{stage.label}</span>}
               <span className="sr-only">{stage.status}</span>
               {running && job.message && (
                 <span className={`ml-auto text-xs tabular-nums ${MUTED}`}>

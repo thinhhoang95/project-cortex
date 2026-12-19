@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import Select from "@/components/Select";
 import { useSimStore } from "@/components/useSimStore";
 import { authFetch } from "@/lib/auth";
 import { createLatestOnlyAsyncQueue } from "@/lib/latestOnlyAsyncQueue";
@@ -384,18 +385,19 @@ export default function FlightLevelBinCountChart({
           <h4 className="text-sm font-semibold text-white/90">FL Distribution</h4>
         </div>
 
-        <select
+        <Select
           id={selectId}
           value={binSizeFeet}
           onChange={(event) => setBinSizeFeet(Number(event.target.value) as FlightLevelBinSizeFeet)}
-          className="min-w-[180px] rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-white/85 outline-none transition-colors focus:border-white/20 focus:bg-white/10"
+          size="sm"
+          className="min-w-[180px]"
         >
           {MODE_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {chartData.length > 0 ? (

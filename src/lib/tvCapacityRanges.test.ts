@@ -5,6 +5,9 @@ describe("tvCapacityRanges", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.resetModules();
+    vi.doMock("@/components/useSimStore", () => ({
+      useSimStore: { getState: () => ({ resourceDate: "2023-07-16", user: { token: "t" } }) },
+    }));
   });
 
   it("loads and memoizes capacity ranges", async () => {
@@ -23,9 +26,22 @@ describe("tvCapacityRanges", () => {
     const second = await mod.loadTvCapacityRanges();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/map_data/2023-07-16/tv_capacity_ranges");
     expect(first).toBe(second);
     expect(first.TV_A).toBeTruthy();
     expect(mod.getCachedTvCapacityRanges()).toBeTruthy();
+  });
+
+  it("has no ranges for a date without the file, but reports other failures", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response("{}", { status: 502 }));
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const mod = await import("./tvCapacityRanges");
+    await expect(mod.loadTvCapacityRanges()).rejects.toThrow("502");
+    await expect(mod.loadTvCapacityRanges()).resolves.toEqual({});
+    await expect(mod.getDerivedCapacityRangeForTvAsync("TV_A")).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("formats derived range from valid min/max", async () => {
@@ -79,6 +95,7 @@ describe("tvCapacityRanges", () => {
 
     const mod = await import("./tvCapacityRanges");
     const pending = mod.loadTvCapacityRanges();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
     mod.clearTvCapacityRangesCache();
     resolveFetch?.(

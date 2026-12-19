@@ -3,6 +3,7 @@
 import { ChevronRight, Minus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import Select from "@/components/Select";
 import ModalDialog from "@/components/ModalDialog";
 import OccupancyPrePostPanel, {
   type OccupancyPrePostSortMode,
@@ -176,8 +177,8 @@ export default function RerouteImpactResults({
               {canShowOccupancy ? (
                 <div className="ml-auto flex items-center gap-2">
                   <div className="text-[11px] uppercase tracking-wider text-white/60">TV Sort</div>
-                  <select
-                    className="rounded-md border border-white/20 bg-white/10 px-2 py-1 text-[12px] text-white/90 focus:outline-none"
+                  <Select
+                    size="sm"
                     value={sortMode}
                     onChange={(event) => setSortMode(event.currentTarget.value as OccupancyPrePostSortMode)}
                   >
@@ -187,7 +188,7 @@ export default function RerouteImpactResults({
                     <option value="total_excess_reduced" disabled={!hasBothPrePost || !hasCapacity}>Total Excess Reduced</option>
                     <option value="total_excess_induced" disabled={!hasBothPrePost || !hasCapacity}>Total Excess Induced</option>
                     <option value="exceedance">By Exceedances</option>
-                  </select>
+                  </Select>
                 </div>
               ) : null}
             </div>

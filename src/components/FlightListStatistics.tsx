@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useMemo, useState } from "react";
+import Select from "@/components/Select";
 import { useSimStore } from "./useSimStore";
 import ShimmeringText from "./ShimmeringText";
 import TrafficVolumeInfoTooltip from "./TrafficVolumeInfoTooltip";
@@ -1243,30 +1244,30 @@ function FlightListStatistics({
                   </div>
                   <div className="min-w-[160px]">
                     <div className="text-[11px] opacity-80 mb-1 text-white">Sort charts by</div>
-                    <select
+                    <Select
                       value={rankMode}
                       onChange={(e) => setRankMode(e.currentTarget.value as typeof rankMode)}
-                      className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-sm text-white/90 focus:outline-none"
+                      className="w-full"
                     >
                       <option value="flight_list_count">{highlightLabel} count</option>
                       <option value="flight_list_relative">{highlightLabel} relative share</option>
                       <option value="peak_selected">{highlightLabel} peak</option>
                       <option value="total_peak">Total peak</option>
                       <option value="exceedance">Capacity exceedance</option>
-                    </select>
+                    </Select>
                   </div>
                   <div className="min-w-[160px]">
                     <div className="text-[11px] opacity-80 mb-1 text-white">API ranking metric</div>
-                    <select
+                    <Select
                       value={rankByParam}
                       onChange={(e) => setRankByParam(e.currentTarget.value as typeof rankByParam)}
-                      className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-sm text-white/90 focus:outline-none"
+                      className="w-full"
                     >
                       <option value="total_count">Total count</option>
                       <option value="total_excess">Total excess</option>
                       <option value="flight_list_count">{highlightLabel} count</option>
                       <option value="flight_list_relative">{highlightLabel} relative share</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 

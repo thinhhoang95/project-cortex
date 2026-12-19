@@ -8,6 +8,7 @@ import {
   RegulationPlanSimulationResponse,
   Trajectory,
 } from "@/lib/models";
+import Select from "@/components/Select";
 import { useSimStore } from "@/components/useSimStore";
 import ModalDialog from "./ModalDialog";
 import OccupancyPrePostPanel, {
@@ -1202,8 +1203,8 @@ export default function RegulationResults({ open, result, onClose }: RegulationR
                 const hasBoth = tvs.some((tv: any) => Array.isArray(tv?.pre_rolling_counts) && Array.isArray(tv?.post_rolling_counts));
                 const hasCap = tvs.some((tv: any) => Array.isArray(tv?.capacity_per_bin) && tv.capacity_per_bin.length > 0);
                 return (
-                  <select
-                    className="px-2 py-1 text-[12px] rounded-md bg-white/10 border border-white/20 text-white/90 focus:outline-none"
+                  <Select
+                    size="sm"
                     value={sortMode}
                     onChange={(e) => setSortMode(e.currentTarget.value as OccupancyPrePostSortMode)}
                   >
@@ -1213,7 +1214,7 @@ export default function RegulationResults({ open, result, onClose }: RegulationR
                     <option value="total_excess_reduced" disabled={!hasBoth || !hasCap}>Total Excess Reduced</option>
                     <option value="total_excess_induced" disabled={!hasBoth || !hasCap}>Total Excess Induced</option>
                     <option value="exceedance" disabled={!hasCap}>By Exceedances</option>
-                  </select>
+                  </Select>
                 );
               })()}
             </div>
@@ -1318,15 +1319,15 @@ export default function RegulationResults({ open, result, onClose }: RegulationR
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div className="text-[11px] uppercase tracking-wider text-white/60">Airport delay comparison</div>
                   <div className="flex items-center gap-3 text-[11px] text-white/60">
-                    <select
+                    <Select
                       aria-label="Select airport delay comparison metric"
-                      className="h-8 px-3 rounded-md bg-white/10 border border-white/20 text-white/80 hover:bg-white/15 transition-colors text-[12px]"
+                      size="sm"
                       value={airportChartMetric}
                       onChange={(event) => setAirportChartMetric(event.currentTarget.value as 'delay' | 'flights')}
                     >
                       <option value="delay">Total delay (min)</option>
                       <option value="flights">Delayed flights</option>
-                    </select>
+                    </Select>
                     <div>{chartSummaryText}</div>
                   </div>
                 </div>
@@ -1560,17 +1561,17 @@ export default function RegulationResults({ open, result, onClose }: RegulationR
               <div className="text-[12px] text-amber-200">
                 You already have {regSnapshotCount} snapshots. Select one to replace or cancel.
               </div>
-              <select
+              <Select
                 value={regSnapshotReplaceId ?? ""}
                 onChange={(e) => setRegSnapshotReplaceId(e.currentTarget.value || null)}
-                className="w-full px-3 py-2 rounded-md bg-white/10 border border-white/20 text-white focus:border-white/40 outline-none"
+                className="w-full"
               >
                 {regSnapshotList.map((snap) => (
                   <option key={snap.id} value={snap.id}>
                     {snap.description || "Untitled"} · {new Date(snap.createdAt).toLocaleString()}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
 

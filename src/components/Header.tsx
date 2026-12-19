@@ -269,7 +269,7 @@ export default function Header() {
       <header className="absolute top-0 left-0 right-0 z-[2000] bg-gradient-to-b from-black to-transparent">
         <div className="flex items-center justify-between px-6 py-1">
           <div className="flex items-center space-x-3">
-            <h1 className="text-xl font-bold text-white">Flow&apos;s Kitchen</h1>
+            <h1 className="text-xl font-bold text-white">Tailwind</h1>
             <span className="text-[0.6rem] font-bold uppercase text-green-400 bg-green-500/20 border border-green-500/30 rounded-full px-1.5 py-0.5 leading-none">
               Preview
             </span>
@@ -601,7 +601,7 @@ export default function Header() {
                 <div className="absolute right-0 top-full mt-2 w-56 glass-menu rounded-lg shadow-xl z-[2100]">
                   <button
                     onClick={async () => {
-                      await clearResourceCaches();
+                      clearResourceCaches();
                       clearResourceDate();
                       window.localStorage.removeItem("flow-kitchen-region-banner-dismissed");
                       resetAll();

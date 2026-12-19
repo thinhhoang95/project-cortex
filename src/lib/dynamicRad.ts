@@ -1,5 +1,8 @@
 import { authFetch } from "@/lib/auth";
+import { dropMapData, fetchMapData, MapDataError } from "@/lib/mapData";
 import type { Trajectory } from "@/lib/models";
+import { readTrajectoryBlock } from "@/lib/trajectoryBlock";
+import type { RuleShape } from "@/lib/ruleShapes";
 
 // Types and plain functions of the Dynamic RAD page. The backend is `server_tailwind.dynamic_rad`.
 
@@ -148,6 +151,12 @@ export interface Slot {
 /** `[slot][metric]` */
 export type SlotCounts = number[][];
 
+/** The slot that holds the time `t` (seconds since midnight); null outside the day of the slots. */
+export function slotAt(slots: Slot[], t: number): number | null {
+  const found = slots.findIndex((slot) => t >= slot.start_s && t < slot.end_s);
+  return found < 0 ? null : found;
+}
+
 export interface SectorCounts {
   sector_id: string;
   open_samples: number[];
@@ -268,8 +277,43 @@ export interface ResultFlight {
   groups: string[];
   rules: string[];
   new_route: boolean;
+  /** Cost of the route as the planner counts it: its length and what it adds for climbs and the like. */
   base_nm: number | null;
   edited_nm: number | null;
+  /** Length of the route as it is flown. */
+  base_flown_nm: number | null;
+  edited_flown_nm: number | null;
+}
+
+/** One route of a flight as the planner stored it. */
+export interface FlightRoute {
+  adep: string;
+  ades: string;
+  eobt: string;
+  rfl: number | null;
+  source: string | null;
+  accepted: boolean | null;
+  route: string | null;
+  cost_nm: number | null;
+  dist_nm: number | null;
+  violations: unknown[] | null;
+  reason: string | null;
+}
+
+export interface FlightDetail {
+  flight_id: string;
+  route: FlightRoute;
+  /** The route in the base plan, when the plan on the map planned the flight again. */
+  base_route: FlightRoute | null;
+}
+
+/** The flights that some rules make longer in a plan; `nm[i]` is what the rules cost `flights[i]`, most first. */
+export interface RuleFlights {
+  plan: string;
+  rule: string | null;
+  component_id: string | null;
+  flights: string[];
+  nm: number[];
 }
 
 export interface ResultPayload {
@@ -288,6 +332,7 @@ export interface ResultPayload {
     flights_lost_route: number;
     flights_gained_route: number;
     distance_delta_nm: number;
+    flown_delta_nm: number;
     sectors_total: number;
     sectors_with_traffic: number;
     sectors_with_a_change: number;
@@ -373,8 +418,22 @@ export const dynamicRadApi = {
   components: (plan: string, signal?: AbortSignal) => get<ComponentsResponse>("components", { plan }, signal),
   component: (plan: string, id: string, signal?: AbortSignal) =>
     get<ComponentDetail>("component", { plan, component_id: id }, signal),
-  trajectories: async (plan: string, signal?: AbortSignal) =>
-    parseTrajectories(await (await request("trajectories", { plan }, undefined, signal)).arrayBuffer()),
+  /** The planner's routes of a plan. The browser keeps the block: that of a plan never changes. */
+  trajectories: async (plan: string, signal?: AbortSignal) => {
+    try {
+      const response = await fetchMapData(trajectoriesUrl(plan), signal);
+      return parseTrajectories(await response.arrayBuffer());
+    } catch (reason) {
+      if (reason instanceof MapDataError) throw new DynamicRadError(`The routes of this plan cannot be loaded (${reason.status})`, reason.status);
+      throw reason;
+    }
+  },
+  ruleFlights: (plan: string, of: { rule: string } | { componentId: string }, signal?: AbortSignal) =>
+    get<RuleFlights>("rule_flights", "rule" in of ? { plan, rule: of.rule } : { plan, component_id: of.componentId }, signal),
+  /** The parts of one rule for the map. The same for every plan: it is read from the rule of the workbook. */
+  ruleShape: (rule: string, signal?: AbortSignal) => get<RuleShape>("rule_shape", { rule }, signal),
+  flight: (plan: string, flightId: string, signal?: AbortSignal) =>
+    get<FlightDetail>("flight", { plan, flight_id: flightId }, signal),
   rules: (plan: string, query: RuleQuery, offset: number, signal?: AbortSignal) =>
     get<RuleSearchResponse>(
       "rules",
@@ -393,6 +452,17 @@ export const dynamicRadApi = {
 
 export const RULE_PAGE = 50;
 
+const TRAJECTORIES = "/api/dynamic_rad/trajectories";
+
+function trajectoriesUrl(plan: string): string {
+  return `${TRAJECTORIES}?${new URLSearchParams({ plan })}`;
+}
+
+/** The browser keeps the routes of every plan it has shown, some 18 MB for a full day. Those of plans that are gone go. */
+export function forgetOtherTrajectories(plans: string[]): Promise<void> {
+  return dropMapData(TRAJECTORIES, plans.map(trajectoriesUrl));
+}
+
 // -- trajectories -----------------------------------------------------------------------------------------------------
 export interface PlanTrajectories {
   flights: Trajectory[];
@@ -402,39 +472,9 @@ export interface PlanTrajectories {
   newRoute: string[];
 }
 
-/** Reads the block that `views.pack_trajectories` writes: `RTRJ`, header length, header, offsets, then four arrays. */
+/** The trajectories of a plan as the backend sends them, see `trajectoryBlock.ts`. */
 export function parseTrajectories(buffer: ArrayBuffer): PlanTrajectories {
-  const view = new DataView(buffer);
-  if (buffer.byteLength < 8 || view.getUint32(0, false) !== 0x5254524a) {
-    throw new Error("The trajectories of this plan cannot be read");
-  }
-  const headerLength = view.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, headerLength)));
-  const n: number = header.flights;
-  const points: number = header.points;
-  let at = 8 + headerLength;
-  const offsets = new Uint32Array(buffer, at, n + 1);
-  at += offsets.byteLength;
-  const column = (k: number) => new Float32Array(buffer, at + k * points * 4, points);
-  const [lon, lat, alt, time] = [column(0), column(1), column(2), column(3)];
-  const flights: Trajectory[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const [from, to] = [offsets[i], offsets[i + 1]];
-    if (to - from < 2) continue;
-    const coords: Trajectory["coords"] = [];
-    for (let p = from; p < to; p += 1) coords.push([lon[p], lat[p], alt[p]]);
-    const times = Array.from(time.subarray(from, to));
-    flights.push({
-      flightId: header.flight_id[i],
-      callSign: header.callsign[i] || undefined,
-      origin: header.origin[i],
-      destination: header.destination[i],
-      coords,
-      times,
-      t0: times[0],
-      t1: times[times.length - 1],
-    });
-  }
+  const { header, flights } = readTrajectoryBlock(buffer);
   return { flights, withoutRoute: header.without_route ?? [], newRoute: header.new_route ?? [] };
 }
 
@@ -468,6 +508,31 @@ export function changedRoutes(base: PlanTrajectories, edited: PlanTrajectories):
     if (is) after.push(is);
   }
   return { before, after };
+}
+
+/**
+ * West, south, east and north of the points of some flights; null without a point. With `trim` the outermost part of the
+ * points on each side is left out (0.03 for 3%), so that a few flights from another continent do not shrink the rest.
+ */
+export function boundsOf(tracks: Trajectory[], trim = 0): [number, number, number, number] | null {
+  const lons: number[] = [];
+  const lats: number[] = [];
+  for (const track of tracks) {
+    for (const [lon, lat] of track.coords) {
+      lons.push(lon);
+      lats.push(lat);
+    }
+  }
+  if (!lons.length) return null;
+  const span = (values: number[]): [number, number] => {
+    if (!(trim > 0)) return [values.reduce((a, b) => Math.min(a, b), Infinity), values.reduce((a, b) => Math.max(a, b), -Infinity)];
+    const sorted = Float64Array.from(values).sort();
+    const cut = Math.min(Math.floor(sorted.length * trim), Math.floor((sorted.length - 1) / 2));
+    return [sorted[cut], sorted[sorted.length - 1 - cut]];
+  };
+  const [west, east] = span(lons);
+  const [south, north] = span(lats);
+  return [west, south, east, north];
 }
 
 // -- map ----------------------------------------------------------------------------------------------------------------
@@ -697,10 +762,11 @@ export function sortSectorRows(rows: SectorRow[], sort: SectorSort, view: CountV
   });
 }
 
-export type FlightSort = { by: "flight_id" | "pair" | "eobt" | "base_nm" | "edited_nm" | "delta"; descending: boolean };
+export type FlightSort = { by: "flight_id" | "pair" | "eobt" | "base_flown_nm" | "edited_flown_nm" | "delta"; descending: boolean };
 
+/** How much longer the flight flies after the edits; null without a route before or after. */
 export function flightDelta(flight: ResultFlight): number | null {
-  return flight.base_nm === null || flight.edited_nm === null ? null : flight.edited_nm - flight.base_nm;
+  return flight.base_flown_nm === null || flight.edited_flown_nm === null ? null : flight.edited_flown_nm - flight.base_flown_nm;
 }
 
 export function filterFlights(

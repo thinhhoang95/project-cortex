@@ -20,8 +20,7 @@ describe("trafficVolumes", () => {
       ),
     }));
     vi.doMock("./dataPaths", () => ({
-      getAirspacePathCandidates: vi.fn().mockReturnValue(["/tv.geojson", "/tv.json"]),
-      listLocalResourceDates: vi.fn().mockReturnValue(["2023-07-17"]),
+      getResourcePathsForDate: vi.fn().mockReturnValue({ airspaceGeojson: "/tv.geojson" }),
     }));
     vi.doMock("@/components/useSimStore", () => ({
       useSimStore: {

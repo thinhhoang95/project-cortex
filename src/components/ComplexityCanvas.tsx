@@ -250,8 +250,8 @@ export default function ComplexityCanvas({ overlay }: ComplexityCanvasProps) {
       try {
         const [collapsedSectorsRaw, trajectories, waypoints] = await Promise.all([
           loadSectors(resourcePaths.collapsedSectorsGeojson),
-          loadTrajectories(resourcePaths.flightsCsv),
-          loadWaypoints("/data/Waypoints.txt", [-12, 33, 22, 62]),
+          loadTrajectories(resourcePaths.flights),
+          loadWaypoints([-12, 33, 22, 62]),
         ]);
         if (!loadGuard.isActive()) return;
 

@@ -1,5 +1,5 @@
-import { fetchCached } from "./cache";
-import { getTvCapacityRangesPath, listLocalResourceDates, refreshRuntimeResourceManifest } from "./dataPaths";
+import { getResourcePathsForDate } from "./dataPaths";
+import { fetchMapData, MapDataError } from "./mapData";
 import { useSimStore } from "@/components/useSimStore";
 
 export type TvCapacityRangeEntry = {
@@ -50,7 +50,7 @@ export function formatDerivedCapacityRange(entry: TvCapacityRangeEntry | null | 
 }
 
 function getCurrentResourceDate(): string {
-  return useSimStore.getState().resourceDate ?? listLocalResourceDates()[0] ?? "";
+  return useSimStore.getState().resourceDate ?? "";
 }
 
 export async function loadTvCapacityRanges(): Promise<TvCapacityRangeMap> {
@@ -61,16 +61,13 @@ export async function loadTvCapacityRanges(): Promise<TvCapacityRangeMap> {
   if (!tvCapacityRangesLoadPromiseByDate.has(resourceDate)) {
     const generationAtLoadStart = tvCapacityRangesCacheGeneration;
     tvCapacityRangesLoadPromiseByDate.set(resourceDate, (async () => {
+      let payload: unknown = null;
       try {
-        await refreshRuntimeResourceManifest();
-      } catch {
-        // Fall back to the bundled manifest when the runtime copy is unavailable.
+        payload = await (await fetchMapData(getResourcePathsForDate(resourceDate).tvCapacityRanges)).json();
+      } catch (error) {
+        // Not every date has capacity ranges. Then there are none to show, which is no failure.
+        if (!(error instanceof MapDataError && error.status === 404)) throw error;
       }
-      const response = await fetchCached(getTvCapacityRangesPath(resourceDate));
-      if (!response.ok) {
-        throw new Error(`Failed to load TV capacity ranges: ${response.status} ${response.statusText}`);
-      }
-      const payload = await response.json();
       const normalized = normalizeRangeMap(payload);
       if (generationAtLoadStart !== tvCapacityRangesCacheGeneration) {
         return normalized;

@@ -1,3 +1,6 @@
+import { WAYPOINTS_PATH } from "./dataPaths";
+import { fetchMapData } from "./mapData";
+
 export interface Waypoint {
   name: string;
   latitude: number;
@@ -10,10 +13,9 @@ export interface Waypoint {
 // NAME,LAT,LON[,EXTRA]
 // Returns a GeoJSON FeatureCollection of Point features with importance-based filtering.
 export async function loadWaypoints(
-  url: string,
   bbox?: [number, number, number, number]
 ): Promise<GeoJSON.FeatureCollection> {
-  const text = await fetch(url).then(r => r.text());
+  const text = await (await fetchMapData(WAYPOINTS_PATH)).text();
   const lines = text.split(/\r?\n/);
 
   const features: GeoJSON.Feature[] = [];

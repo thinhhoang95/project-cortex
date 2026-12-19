@@ -1,9 +1,11 @@
 "use client";
 
-import { Ban, Pencil, Plus, Undo2 } from "lucide-react";
+import { Ban, ChevronDown, Eye, MapPin, MapPinOff, Pencil, Plus, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { BUTTON, MUTED, Problem, SearchBox, Select } from "@/components/dynamic-rad/ui";
+import { FlightsButton } from "@/components/dynamic-rad/flightMarks";
+import { RuleShapeButton } from "@/components/dynamic-rad/ruleShapeMarks";
+import { BUTTON, IconText, MUTED, NM_ICON, Problem, RULES_ICON, SearchBox, Select, Waiting } from "@/components/dynamic-rad/ui";
 import { errorText } from "@/components/dynamic-rad/useRadJob";
 import {
   basketKey,
@@ -125,12 +127,19 @@ export default function RulesPanel({ plan, basket, onEdit, onCancelRule, onUndo,
       </label>
       {error && <Problem onRetry={() => setAttempt(attempt + 1)}>{error}</Problem>}
       <p className={`text-xs ${MUTED}`} aria-live="polite">
-        {found ? `${formatCount(found.total)} ${found.total === 1 ? "rule" : "rules"}` : loading ? "Reading the RAD workbook…" : ""}
+        {found ? (
+          <IconText icon={RULES_ICON}>{`${formatCount(found.total)} ${found.total === 1 ? "rule" : "rules"}`}</IconText>
+        ) : loading ? (
+          <Waiting>Reading the RAD workbook…</Waiting>
+        ) : (
+          ""
+        )}
       </p>
       <ul className={`divide-y divide-white/10 transition-opacity ${loading ? "opacity-60" : ""}`}>
         {found?.rules.map((rule) => (
           <RuleRow
             key={basketKey(rule.annex, rule.rule_id)}
+            plan={plan}
             rule={rule}
             edit={edits.get(basketKey(rule.annex, rule.rule_id))}
             onEdit={onEdit}
@@ -142,6 +151,7 @@ export default function RulesPanel({ plan, basket, onEdit, onCancelRule, onUndo,
       </ul>
       {found && found.rules.length < found.total && (
         <button type="button" className={`${BUTTON} w-full`} onClick={more} disabled={loading}>
+          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           Show {Math.min(RULE_PAGE, found.total - found.rules.length)} more
         </button>
       )}
@@ -150,6 +160,7 @@ export default function RulesPanel({ plan, basket, onEdit, onCancelRule, onUndo,
 }
 
 function RuleRow({
+  plan,
   rule,
   edit,
   onEdit,
@@ -159,7 +170,7 @@ function RuleRow({
 }: {
   rule: RuleListItem;
   edit: BasketItem | undefined;
-} & Pick<Props, "onEdit" | "onCancelRule" | "onUndo" | "onOpenPlace">) {
+} & Pick<Props, "plan" | "onEdit" | "onCancelRule" | "onUndo" | "onOpenPlace">) {
   return (
     <li className="px-1 py-2.5">
       <div className="flex items-baseline gap-2">
@@ -172,14 +183,22 @@ function RuleRow({
           {rule.rule_id}
         </button>
         <span className={`shrink-0 text-[11px] ${MUTED}`}>{rule.annex}</span>
+        <RuleShapeButton rule={rule.rule_id} />
         {edit && (
           <span className={`shrink-0 rounded-full border border-amber-300/50 px-1.5 text-[10px] text-amber-100 ${edit.enabled ? "" : "opacity-50"}`}>
             {EDIT_LABELS[edit.op]}
             {!edit.enabled && ", off"}
           </span>
         )}
-        <span className="ml-auto shrink-0 text-xs tabular-nums">
-          {rule.flights ? `${formatNm(rule.nm)} NM, ${formatCount(rule.flights)} fl.` : <span className={MUTED}>no share</span>}
+        <span className="ml-auto flex shrink-0 items-center gap-2 text-xs tabular-nums">
+          {rule.flights ? (
+            <>
+              <IconText icon={NM_ICON} title="Extra miles">{formatNm(rule.nm)} NM</IconText>
+              <FlightsButton compact target={{ plan, rule: rule.rule_id, label: rule.rule_id }} count={rule.flights} />
+            </>
+          ) : (
+            <span className={MUTED}>no share</span>
+          )}
         </span>
       </div>
       <p className="mt-1 line-clamp-2 text-xs text-white/75">{rule.text || "(no text)"}</p>
@@ -188,12 +207,13 @@ function RuleRow({
           <button
             type="button"
             onClick={() => onOpenPlace(rule)}
-            className="min-w-0 truncate text-[11px] text-white/70 underline decoration-white/30 underline-offset-2 hover:text-white"
+            className="flex min-w-0 items-center gap-1 text-[11px] text-white/70 hover:text-white"
           >
-            {rule.place.label}
+            <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
+            <span className="truncate underline decoration-white/30 underline-offset-2">{rule.place.label}</span>
           </button>
         ) : (
-          <span className={`text-[11px] ${MUTED}`}>no place on the map</span>
+          <IconText icon={MapPinOff} className={`text-[11px] ${MUTED}`}>no place on the map</IconText>
         )}
         <span className="flex-1" />
         {edit ? (
@@ -210,7 +230,7 @@ function RuleRow({
           )
         )}
         <button type="button" className={BUTTON} onClick={() => onEdit(rule.rule_id)}>
-          {rule.editable && <Pencil aria-hidden="true" className="h-3.5 w-3.5" />}
+          {rule.editable ? <Pencil aria-hidden="true" className="h-3.5 w-3.5" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5" />}
           {rule.editable ? "Edit" : "View"}
         </button>
       </div>

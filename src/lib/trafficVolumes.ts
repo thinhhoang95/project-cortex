@@ -1,6 +1,6 @@
 import { loadSectors } from "./airspace";
 import type { SectorFeatureProps } from "./models";
-import { getAirspacePathCandidates, listLocalResourceDates } from "./dataPaths";
+import { getResourcePathsForDate } from "./dataPaths";
 import { useSimStore } from "@/components/useSimStore";
 
 export type TrafficVolumeFeature = GeoJSON.Feature<GeoJSON.Geometry, SectorFeatureProps>;
@@ -38,27 +38,15 @@ function buildFeatureMap(collection: GeoJSON.FeatureCollection): Map<string, Tra
 }
 
 function getCurrentResourceDate(): string {
-  return useSimStore.getState().resourceDate ?? listLocalResourceDates()[0] ?? "";
+  return useSimStore.getState().resourceDate ?? "";
 }
 
 async function loadTrafficVolumeCollection(resourceDate: string): Promise<GeoJSON.FeatureCollection> {
-  let lastError: unknown = null;
-  for (const url of getAirspacePathCandidates(resourceDate)) {
-    try {
-      const collection = await loadSectors(url);
-      if (collection && collection.type === "FeatureCollection") {
-        return collection as GeoJSON.FeatureCollection;
-      }
-    } catch (err) {
-      lastError = err;
-    }
+  const collection = await loadSectors(getResourcePathsForDate(resourceDate).airspaceGeojson);
+  if (collection?.type !== "FeatureCollection") {
+    throw new Error("Failed to load traffic volume definitions.");
   }
-
-  if (lastError) {
-    throw lastError;
-  }
-
-  throw new Error("Failed to load traffic volume definitions.");
+  return collection;
 }
 
 async function ensureTrafficVolumeMap(resourceDate = getCurrentResourceDate()): Promise<Map<string, TrafficVolumeFeature>> {

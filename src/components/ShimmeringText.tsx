@@ -25,8 +25,9 @@ export default function ShimmeringText({ text, className = "", disabled = false,
   const textColor = isDark ? "transparent" : "#b5b5b5a4";
   const webkitTextFillColor = isDark ? "transparent" : "initial";
 
+  // a span, so that it can stand inside a paragraph or a button
   return (
-    <div className={`relative inline-block font-bold ${className}`}>
+    <span className={`relative inline-block font-bold ${className}`}>
       <span
         className="shiny-text"
         style={{
@@ -48,6 +49,6 @@ export default function ShimmeringText({ text, className = "", disabled = false,
           100% { background-position: -100% 50%; }
         }
       `}</style>
-    </div>
+    </span>
   );
 }

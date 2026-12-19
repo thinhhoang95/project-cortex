@@ -268,7 +268,7 @@ export default function MapCanvasReroute() {
         // Data
         const [sectors, tracks, collapsedSectorsRaw] = await Promise.all([
           loadSectors(resourcePaths.airspaceGeojson),
-          loadTrajectories(resourcePaths.flightsCsv),
+          loadTrajectories(resourcePaths.flights),
           loadSectors(resourcePaths.collapsedSectorsGeojson).catch((error) => {
             console.error("Failed to preload collapsed sectors:", error);
             return null;
@@ -367,7 +367,7 @@ export default function MapCanvasReroute() {
         // Western Europe bounding box
         const [minX, minY, maxX, maxY] = [-10, 35, 20, 60];
         const margin = 2; // degrees
-        const filteredWaypoints = await loadWaypoints("/data/Waypoints.txt", [
+        const filteredWaypoints = await loadWaypoints([
           minX - margin,
           minY - margin,
           maxX + margin,

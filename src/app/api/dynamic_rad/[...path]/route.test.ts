@@ -36,6 +36,30 @@ describe("/api/dynamic_rad", () => {
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(block);
   });
 
+  it("lets the browser keep the routes of a plan: the tag goes back, and the question whether they are still the same goes on", async () => {
+    upstream.mockResolvedValueOnce(new Response("RTRJ", { headers: { ETag: '"a-1"', "Cache-Control": "private, no-cache" } }));
+    const first = await GET(request("trajectories?plan=p"), context("trajectories"));
+    expect([first.headers.get("etag"), first.headers.get("cache-control")]).toEqual(['"a-1"', "private, no-cache"]);
+
+    upstream.mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"a-1"' } }));
+    const again = await GET(request("trajectories?plan=p", { headers: { "If-None-Match": '"a-1"' } }), context("trajectories"));
+    expect(upstream.mock.calls[1][1]?.headers).toMatchObject({ "If-None-Match": '"a-1"' });
+    expect([again.status, again.headers.get("etag"), await again.text()]).toEqual([304, '"a-1"', ""]);
+
+    upstream.mockResolvedValueOnce(Response.json({ flights: [] }));
+    const plain = await GET(request("rule_flights?plan=p&rule=LF1"), context("rule_flights"));
+    expect([plain.status, plain.headers.get("cache-control"), plain.headers.get("etag")]).toEqual([200, "no-store", null]);
+  });
+
+  it("asks for the shape of a rule by its name", async () => {
+    upstream.mockResolvedValue(Response.json({ rule: "EC:LSASFRA", areas: [] }));
+
+    const response = await GET(request("rule_shape?rule=EC%3ALSASFRA"), context("rule_shape"));
+
+    expect(String(upstream.mock.calls[0][0])).toMatch(/\/dynamic_rad\/rule_shape\?rule=EC%3ALSASFRA$/);
+    expect(response.status).toBe(200);
+  });
+
   it("sends the edits of a preview and keeps the status of an error", async () => {
     upstream.mockResolvedValue(Response.json({ detail: "there is no active edit" }, { status: 400 }));
 

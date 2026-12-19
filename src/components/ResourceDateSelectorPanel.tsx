@@ -8,8 +8,7 @@ import { fetchResourceContext, selectResourceDate } from "@/lib/resourceContextC
 import { clearResourceCaches } from "@/lib/resourceCache";
 import {
   formatResourceDateForDisplay,
-  getResourceStatusLabel,
-  mergeResourceAvailability,
+  listResourceDates,
   type ResourceContextResponse,
   type ResourceDateAvailability,
 } from "@/lib/resourceDates";
@@ -73,7 +72,7 @@ export default function ResourceDateSelectorPanel({
   }, [open]);
 
   const availability = useMemo(
-    () => mergeResourceAvailability(resourceContext, resourceDate),
+    () => listResourceDates(resourceContext, resourceDate),
     [resourceContext, resourceDate],
   );
 
@@ -151,8 +150,7 @@ export default function ResourceDateSelectorPanel({
             </div>
             <div className="flex items-center gap-2 text-[11px] text-white/55">
               <LegendDot className="bg-emerald-300" /> Ready
-              <LegendDot className="bg-amber-300" /> No local data
-              <LegendDot className="bg-rose-300" /> No server data
+              <LegendDot className="bg-rose-300" /> No data
             </div>
           </div>
 
@@ -171,9 +169,7 @@ export default function ResourceDateSelectorPanel({
                 const statusClass =
                   cell.status === "ready"
                     ? "border-emerald-300/30 bg-emerald-300/10 text-white hover:border-emerald-200/60"
-                    : cell.status === "missing_local"
-                      ? "border-amber-300/30 bg-amber-300/10 text-white/85 hover:border-amber-200/60"
-                      : "border-rose-300/30 bg-rose-300/10 text-white/85 hover:border-rose-200/60";
+                    : "border-rose-300/30 bg-rose-300/10 text-white/85 hover:border-rose-200/60";
 
                 return (
                   <button
@@ -206,18 +202,11 @@ export default function ResourceDateSelectorPanel({
           {selectedAvailability ? (
             <>
               <div className="mt-4 inline-flex rounded-full border border-white/10 bg-white/8 px-3 py-1 text-xs font-medium text-white/80">
-                {getResourceStatusLabel(selectedAvailability.status)}
+                {selectedAvailability.status === "ready" ? "Ready" : "Unavailable"}
               </div>
 
               <div className="mt-5 space-y-3 text-sm">
-                <SupportRow label="Local data" supported={selectedAvailability.localSupported} />
-                <SupportRow label="Server" supported={selectedAvailability.apiSupported} />
-                {selectedAvailability.missingLocalKeys.length > 0 ? (
-                  <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-white/70">
-                    Missing locally: {selectedAvailability.missingLocalKeys.join(", ")}
-                  </div>
-                ) : null}
-                {!selectedAvailability.apiSupported ? (
+                {selectedAvailability.status !== "ready" ? (
                   <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-white/70">
                     Not available on the server.
                   </div>
@@ -243,7 +232,7 @@ export default function ResourceDateSelectorPanel({
                 setError(null);
                 try {
                   const nextContext = await selectResourceDate(selectedAvailability.date);
-                  await clearResourceCaches();
+                  clearResourceCaches();
                   const activeDate = nextContext.selected_date ?? selectedAvailability.date;
                   setResourceDate(activeDate);
                   setResourceContext(nextContext);
@@ -295,7 +284,7 @@ export default function ResourceDateSelectorPanel({
         <div className="border-b border-white/10 px-6 py-5">
           <h2 className="text-2xl font-semibold text-white">Select a date</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-white/65">
-            Only dates available on both the server and locally can be activated.
+            Only dates available on the server can be activated.
           </p>
         </div>
         <div className="px-6 py-6">{content}</div>
@@ -308,21 +297,12 @@ export default function ResourceDateSelectorPanel({
       open={open}
       onClose={onClose ?? (() => {})}
       title="Switch date"
-      description="Only dates available on both the server and locally can be activated."
+      description="Only dates available on the server can be activated."
       width="w-[min(1200px,96vw)]"
       height="h-[min(860px,92vh)]"
     >
       <div className="px-6 py-6">{content}</div>
     </ModalDialog>
-  );
-}
-
-function SupportRow({ label, supported }: { label: string; supported: boolean }) {
-  return (
-    <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5">
-      <span className="text-white/70">{label}</span>
-      <span className={supported ? "text-emerald-200" : "text-rose-200"}>{supported ? "Available" : "Missing"}</span>
-    </div>
   );
 }
 
@@ -360,10 +340,7 @@ function buildCalendarWeeks(year: number, monthIndex: number, availability: Reso
     const date = `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     cells.push(availabilityByDate.get(date) ?? {
       date,
-      status: "missing_both",
-      localSupported: false,
-      apiSupported: false,
-      missingLocalKeys: [],
+      status: "unavailable",
       isActive: false,
     });
   }

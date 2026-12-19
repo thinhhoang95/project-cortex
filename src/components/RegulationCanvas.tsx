@@ -205,7 +205,7 @@ export default function RegulationCanvas() {
         // Data
         const [sectors, tracks] = await Promise.all([
           loadSectors(resourcePaths.airspaceGeojson),
-          loadTrajectories(resourcePaths.flightsCsv)
+          loadTrajectories(resourcePaths.flights)
         ]);
         if (!loadGuard.isActive()) return;
 

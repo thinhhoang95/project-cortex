@@ -12,13 +12,15 @@ import { loadSectors } from "@/lib/airspace";
 import { getAirspaceDisplayFilter, getHourBin, getMinuteOfDay, normalizeCollapsedSectors } from "@/lib/airspaceDisplay";
 import { createAsyncLoadGuard } from "@/lib/asyncLoadGuard";
 import { getResourcePathsForDate } from "@/lib/dataPaths";
-import { CIRCLE_MIN_RADIUS, circleRadius, kindGroup, type KindGroup, type RadComponent } from "@/lib/dynamicRad";
+import { boundsOf, CIRCLE_MIN_RADIUS, circleRadius, kindGroup, type KindGroup, type RadComponent } from "@/lib/dynamicRad";
 import { deriveVisibleFlightLineIds } from "@/lib/flightCatcherPolicy";
 import { syncFlightLevelLabelLayer } from "@/lib/flightLineLabelLayer";
 import { applyFlightLineLabelVisibility, setFlightLineLabelFilters } from "@/lib/flightLineLabels";
 import { getFlightLineVisibilitySnapshot } from "@/lib/flightVisibility";
 import { createMapStyle } from "@/lib/mapStyle";
 import type { Trajectory } from "@/lib/models";
+import { shapePictures, SHAPE_PIXEL_RATIO } from "@/lib/ruleShapeImages";
+import { shapeLayers, type LegendKey, type RuleShape } from "@/lib/ruleShapes";
 import {
   addTrafficVolumeLayers,
   addTrafficVolumeSources,
@@ -37,6 +39,17 @@ const OUTLINE = "rad-outline";
 const CHANGED_BEFORE = "rad-changed-before";
 const CHANGED_AFTER = "rad-changed-after";
 const HIGHLIGHT = "rad-highlight";
+// the parts of the RAD rules that are drawn: sources, and the layers that answer to the pointer
+const SHAPE_AREAS = "rad-shape-areas";
+const SHAPE_AREA_LABELS = "rad-shape-area-labels";
+const SHAPE_LINKS = "rad-shape-links";
+const SHAPE_POINTS = "rad-shape-points";
+const SHAPE_POINT_LABELS = `${SHAPE_POINTS}-labels`;
+const SHAPE_HIT = [SHAPE_POINTS, `${SHAPE_LINKS}-solid`, `${SHAPE_LINKS}-dashed`, `${SHAPE_LINKS}-dotted`, `${SHAPE_AREAS}-line`, `${SHAPE_AREAS}-tint`];
+/** Up to this many points all have their name at any zoom; a free-route area has hundreds. */
+const NAMED_AT_ANY_ZOOM = 60;
+const NO_SHAPES: RuleShape[] = [];
+const NO_ROLES: ReadonlySet<LegendKey> = new Set();
 /** Up to this many places are all drawn at any zoom, e.g. what a search found. */
 export const ALWAYS_DRAWN = 300;
 const NO_FLIGHTS: Trajectory[] = [];
@@ -54,8 +67,19 @@ type Props = {
   /** Routes that an edit replaced, and the new ones. */
   changedBefore?: Trajectory[];
   changedAfter?: Trajectory[];
-  /** Flights to bring out, e.g. those that a preview found. */
+  /** Flights to bring out, e.g. those that a rule makes longer or that a preview found. */
   highlight?: Trajectory[];
+  /** Changes when a group was added to `highlight`: the map then moves so that all of `highlight` is in view. */
+  fitKey?: string | null;
+  /** The circles of the places. */
+  showPlaces?: boolean;
+  /** RAD rules drawn with their parts, the last one on top; looks in `hiddenRoles` are left out. */
+  shapes?: RuleShape[];
+  hiddenRoles?: ReadonlySet<LegendKey>;
+  /** The names of the points and areas of the rules. */
+  showShapeNames?: boolean;
+  /** The map moves to these bounds (west, south, east, north) when `key` changes. */
+  focus?: { key: string; bounds: [number, number, number, number] } | null;
   onReady?: () => void;
 };
 
@@ -69,6 +93,12 @@ export default function DynamicRadCanvas({
   changedBefore = NO_FLIGHTS,
   changedAfter = NO_FLIGHTS,
   highlight = NO_FLIGHTS,
+  fitKey = null,
+  showPlaces = true,
+  shapes = NO_SHAPES,
+  hiddenRoles = NO_ROLES,
+  showShapeNames = true,
+  focus = null,
   onReady,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +108,8 @@ export default function DynamicRadCanvas({
   const callbacks = useRef({ onSelect, onReady });
   const [ready, setReady] = useState(false);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [part, setPart] = useState<{ x: number; y: number; rule: string; color: string; tip: string } | null>(null);
+  const shapeCount = useRef(0);
   const [flight, setFlight] = useState<Trajectory | null>(null);
   const [popup, setPopup] = useState<{ x: number; y: number } | null>(null);
 
@@ -123,7 +155,7 @@ export default function DynamicRadCanvas({
     map.on("load", async () => {
       const [sectors, waypoints, plane] = await Promise.all([
         loadSectors(paths.collapsedSectorsGeojson).catch(() => null),
-        loadWaypoints("/data/Waypoints.txt", [-12, 33, 32, 66]).catch(() => null),
+        loadWaypoints([-12, 33, 32, 66]).catch(() => null),
         loadImage("/plane.svg").catch(() => null),
       ]);
       if (!guard.isActive()) return;
@@ -133,7 +165,10 @@ export default function DynamicRadCanvas({
       addTrafficVolumeLayers(map, theme, { pointLabelMinZoom: 24 });
       addFlightLayers(map, plane);
       addWaypointLayers(map, waypoints ?? EMPTY);
+      for (const image of shapePictures()) map.addImage(image.id, image, { pixelRatio: SHAPE_PIXEL_RATIO });
+      addShapeAreaLayers(map); // under the circles of the places, which must stay in reach
       addComponentLayers(map);
+      addShapeLayers(map);
 
       const openFlight = (event: maplibregl.MapLayerMouseEvent) => {
         if (map.queryRenderedFeatures(event.point, { layers: [CIRCLES] }).length) return; // the circle on top was meant
@@ -165,6 +200,19 @@ export default function DynamicRadCanvas({
         const id = String(event.features?.[0]?.properties?.id ?? "");
         if (id) callbacks.current.onSelect(id);
       });
+      // what a part of a drawn rule is, under the pointer
+      map.on("mousemove", (event) => {
+        if (!shapeCount.current) return;
+        // a few pixels around the pointer, so that a thin line can be met; what lies on top comes first
+        const { x, y } = event.point;
+        const found = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], { layers: SHAPE_HIT })[0]?.properties;
+        setPart((now) => {
+          if (!found) return null;
+          const next = { x: event.point.x, y: event.point.y, rule: String(found.rule), color: String(found.color), tip: String(found.tip) };
+          return now && now.tip === next.tip && Math.abs(now.x - next.x) + Math.abs(now.y - next.y) < 4 ? now : next;
+        });
+      });
+      map.on("mouseout", () => setPart(null));
       setReady(true);
       callbacks.current.onReady?.();
     });
@@ -193,7 +241,24 @@ export default function DynamicRadCanvas({
     setData(map, CHANGED_BEFORE, buildTrajectoryLineFeatureCollection(changedBefore));
     setData(map, CHANGED_AFTER, buildTrajectoryLineFeatureCollection(changedAfter));
     setData(map, HIGHLIGHT, buildTrajectoryLineFeatureCollection(highlight));
+    // many lines on one another add up: thousands of flights would hide the map under them
+    map.setPaintProperty(HIGHLIGHT, "line-opacity", Math.min(0.7, Math.max(0.07, 200 / Math.max(1, highlight.length))));
+    // the traffic of the day steps back while flights are brought out, or its many colours would hide them
+    map.setPaintProperty("flight-lines", "line-opacity", highlight.length ? 0.025 : 0.1);
   }, [changedAfter, changedBefore, highlight, ready]);
+
+  const brought = useRef(highlight);
+  brought.current = highlight;
+  useEffect(() => {
+    const map = mapRef.current;
+    // without the far ends of the long flights: the map stays on the region where most of them are
+    const bounds = boundsOf(brought.current, 0.1);
+    if (!ready || !map || !fitKey || !bounds) return;
+    // the side panels cover the map at both ends
+    const { clientWidth: width } = map.getContainer();
+    const side = width > 1200 ? { left: 420, right: 480 } : { left: 40, right: 40 };
+    map.fitBounds(bounds, { padding: { top: 90, bottom: 150, ...side }, maxZoom: 7, duration: 900 });
+  }, [fitKey, ready]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -251,6 +316,51 @@ export default function DynamicRadCanvas({
       features: outline ? [{ type: "Feature", geometry: outline, properties: {} }] : [],
     });
   }, [outline, ready, selectedId]);
+
+  // -- the parts of RAD rules ----------------------------------------------------------------------------------------------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const layers = shapeLayers(shapes, hiddenRoles);
+    shapeCount.current = layers.areas.features.length + layers.links.features.length + layers.points.features.length;
+    setData(map, SHAPE_AREAS, layers.areas);
+    setData(map, SHAPE_AREA_LABELS, layers.areaLabels);
+    setData(map, SHAPE_LINKS, layers.links);
+    setData(map, SHAPE_POINTS, layers.points);
+    map.setLayerZoomRange(SHAPE_POINT_LABELS, layers.points.features.length <= NAMED_AT_ANY_ZOOM ? 0 : 6.5, 24);
+    if (!shapeCount.current) setPart(null);
+  }, [hiddenRoles, ready, shapes]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    for (const layer of [SHAPE_POINT_LABELS, SHAPE_AREA_LABELS, `${SHAPE_LINKS}-labels`]) {
+      map.setLayoutProperty(layer, "visibility", showShapeNames ? "visible" : "none");
+    }
+    for (const layer of [CIRCLES, CIRCLE_LABELS]) map.setLayoutProperty(layer, "visibility", showPlaces ? "visible" : "none");
+    if (!showPlaces) setHover(null);
+  }, [ready, showPlaces, showShapeNames]);
+
+  const focusKey = focus?.key ?? null;
+  const focusOn = useRef(focus);
+  focusOn.current = focus;
+  useEffect(() => {
+    const map = mapRef.current;
+    const target = focusOn.current;
+    if (!ready || !map || !target) return;
+    const [west, south, east, north] = target.bounds;
+    // a single point still gets some of the map around it
+    const pad = Math.max(0, 0.4 - Math.max(east - west, north - south) / 2);
+    const { clientWidth: width } = map.getContainer();
+    const side = width > 1200 ? { left: 420, right: 480 } : { left: 40, right: 40 };
+    map.fitBounds(
+      [
+        [west - pad, Math.max(-85, south - pad)],
+        [east + pad, Math.min(85, north + pad)],
+      ],
+      { padding: { top: 90, bottom: 200, ...side }, maxZoom: 9, duration: 900 },
+    );
+  }, [focusKey, ready]);
 
   // moves only when the selection changes, not when the circles do
   const centre = useRef(byId);
@@ -320,6 +430,21 @@ export default function DynamicRadCanvas({
     <>
       <div ref={containerRef} className="absolute inset-0" data-testid="dynamic-rad-map" />
       {hover && hovered && <PlaceTooltip item={hovered} x={hover.x} y={hover.y} />}
+      {part && !(hover && hovered) && (
+        <div
+          role="tooltip"
+          style={{ left: part.x + 14, top: part.y + 14 }}
+          className="pointer-events-none absolute z-30 max-w-[280px] rounded-lg border border-white/20 bg-slate-900/90 px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-xl backdrop-blur"
+        >
+          {part.tip.split("\n").map((line, index) => (
+            <p key={index} className={index === 0 ? "flex items-center gap-1.5 font-mono text-xs font-semibold" : "text-white/75"}>
+              {index === 0 && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ background: part.color }} />}
+              {line}
+            </p>
+          ))}
+          <p className="mt-0.5 font-mono text-white/50">{part.rule}</p>
+        </div>
+      )}
       <FlightDetailsPopup
         flight={flight}
         position={popup}
@@ -448,6 +573,141 @@ function drawnAtZoom(selectedId: string): any {
     ["==", ["get", "id"], selectedId],
     [">=", ["get", "r"], ["step", ["zoom"], 5, 5, 3.5, 6, CIRCLE_MIN_RADIUS + 0.01, 7, 0]],
   ];
+}
+
+/** Areas of RAD rules: a tint, stripes where the area is closed or only partly open, and the outline. */
+function addShapeAreaLayers(map: maplibregl.Map) {
+  map.addSource(SHAPE_AREAS, { type: "geojson", data: EMPTY });
+  const filled: any = ["!=", ["get", "fill"], "none"];
+  const striped: any = ["in", ["get", "fill"], ["literal", ["cross", "stripe"]]];
+  map.addLayer({
+    id: `${SHAPE_AREAS}-tint`,
+    type: "fill",
+    source: SHAPE_AREAS,
+    filter: filled,
+    paint: { "fill-color": ["get", "color"], "fill-opacity": ["match", ["get", "fill"], "tint", 0.16, 0.08] },
+  });
+  map.addLayer({
+    id: `${SHAPE_AREAS}-stripes`,
+    type: "fill",
+    source: SHAPE_AREAS,
+    filter: striped,
+    paint: { "fill-pattern": ["concat", "rad-stripes-", ["get", "key"]], "fill-opacity": 0.65 },
+  });
+  for (const hollow of [false, true]) {
+    map.addLayer({
+      id: `${SHAPE_AREAS}-line${hollow ? "-dashed" : ""}`,
+      type: "line",
+      source: SHAPE_AREAS,
+      filter: hollow ? ["!", filled] : filled,
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": ["match", ["get", "key"], "banned", 2.5, 1.75],
+        "line-opacity": 0.95,
+        ...(hollow ? { "line-dasharray": [3, 2] } : {}),
+      },
+    });
+  }
+}
+
+/** Links and points of RAD rules, over everything else: what must be passed in order has an arrow head. */
+function addShapeLayers(map: maplibregl.Map) {
+  map.addSource(SHAPE_LINKS, { type: "geojson", data: EMPTY });
+  const width: any = ["match", ["get", "kind"], "airway", 3, 2.2];
+  map.addLayer({
+    id: `${SHAPE_LINKS}-casing`,
+    type: "line",
+    source: SHAPE_LINKS,
+    layout: { "line-cap": "round" },
+    paint: { "line-color": "#0f172a", "line-width": ["+", width, 2.5], "line-opacity": 0.55 },
+  });
+  const lines: [string, any, number[] | null][] = [
+    ["solid", ["in", ["get", "kind"], ["literal", ["airway", "direct"]]], null],
+    ["dashed", ["==", ["get", "kind"], "then"], [2.5, 1.5]],
+    ["dotted", ["==", ["get", "kind"], "any"], [0.3, 2]],
+  ];
+  for (const [name, filter, dash] of lines) {
+    map.addLayer({
+      id: `${SHAPE_LINKS}-${name}`,
+      type: "line",
+      source: SHAPE_LINKS,
+      filter,
+      layout: { "line-cap": name === "dotted" ? "round" : "butt" },
+      paint: { "line-color": ["get", "color"], "line-width": width, ...(dash ? { "line-dasharray": dash } : {}) },
+    });
+  }
+  // a route that is closed is striped, like an area that is closed
+  map.addLayer({
+    id: `${SHAPE_LINKS}-closed`,
+    type: "line",
+    source: SHAPE_LINKS,
+    filter: ["==", ["get", "key"], "banned"],
+    paint: { "line-color": "#0f172a", "line-width": width, "line-dasharray": [0.5, 0.9] },
+  });
+  map.addLayer({
+    id: `${SHAPE_LINKS}-arrows`,
+    type: "symbol",
+    source: SHAPE_LINKS,
+    filter: ["get", "arrow"],
+    layout: {
+      "symbol-placement": "line-center",
+      "icon-image": ["concat", "rad-arrow-", ["get", "key"]],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+      "icon-rotation-alignment": "map",
+    },
+  });
+  map.addLayer({
+    id: `${SHAPE_LINKS}-labels`,
+    type: "symbol",
+    source: SHAPE_LINKS,
+    minzoom: 5,
+    filter: ["!=", ["get", "label"], ""],
+    layout: {
+      "symbol-placement": "line",
+      "text-field": ["get", "label"],
+      "text-size": 10,
+      "text-font": ["Noto Sans Regular"],
+      "text-offset": [0, -0.9],
+    },
+    paint: { "text-color": "#f8fafc", "text-halo-color": "#0f172a", "text-halo-width": 1.5 },
+  });
+
+  map.addSource(SHAPE_AREA_LABELS, { type: "geojson", data: EMPTY });
+  map.addLayer({
+    id: SHAPE_AREA_LABELS,
+    type: "symbol",
+    source: SHAPE_AREA_LABELS,
+    layout: { "text-field": ["get", "label"], "text-size": 11, "text-font": ["Noto Sans Regular"], "text-max-width": 9 },
+    paint: { "text-color": ["get", "color"], "text-halo-color": "#0f172a", "text-halo-width": 2 },
+  });
+  map.addSource(SHAPE_POINTS, { type: "geojson", data: EMPTY });
+  map.addLayer({
+    id: SHAPE_POINTS,
+    type: "symbol",
+    source: SHAPE_POINTS,
+    layout: {
+      "icon-image": ["get", "image"],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.6, 6, 0.85, 9, 1],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+      "symbol-sort-key": ["-", 1, ["get", "rank"]],
+    },
+  });
+  map.addLayer({
+    id: SHAPE_POINT_LABELS,
+    type: "symbol",
+    source: SHAPE_POINTS,
+    layout: {
+      "text-field": ["get", "label"],
+      "text-size": 10.5,
+      "text-font": ["Noto Sans Regular"],
+      "text-offset": [0, 1],
+      "text-anchor": "top",
+      "symbol-sort-key": ["get", "rank"],
+    },
+    paint: { "text-color": "#f8fafc", "text-halo-color": "#0f172a", "text-halo-width": 1.75 },
+  });
 }
 
 function addComponentLayers(map: maplibregl.Map) {

@@ -124,6 +124,128 @@ a {
 [data-theme='dark'] .text-slate-900 { color: var(--panel-text-primary) !important; }
 [data-theme='dark'] .text-white\/60 { color: var(--panel-text-muted) !important; }
 
+/* The select of the app: src/components/Select.tsx. Browsers without `appearance: base-select` get the same closed
+   control, and a system list in dark colours. */
+@layer components {
+  .app-select {
+    appearance: none;
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--input-border);
+    border-radius: 0.5rem;
+    background-color: var(--input-bg);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 1rem;
+    color: var(--panel-text-primary);
+    color-scheme: dark;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 150ms, border-color 150ms;
+  }
+  .app-select-sm {
+    min-height: 2rem;
+    padding: 0.25rem 1.75rem 0.25rem 0.625rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  .app-select-md {
+    min-height: 2.5rem;
+    padding: 0.375rem 2rem 0.375rem 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+  .app-select-bare {
+    min-height: 0;
+    border-color: transparent;
+    background-color: transparent;
+  }
+  .app-select:hover:not(:disabled) {
+    background-color: rgba(148, 163, 184, 0.28);
+  }
+  .app-select:focus-visible {
+    outline: none;
+    border-color: rgba(96, 165, 250, 0.7);
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.25);
+  }
+  .app-select:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .app-select option,
+  .app-select optgroup {
+    background-color: #1e293b;
+    color: #f8fafc;
+  }
+
+  @supports (appearance: base-select) {
+    .app-select,
+    .app-select::picker(select) {
+      appearance: base-select;
+    }
+    .app-select {
+      align-items: center;
+      /* a long text is cut off before the chevron */
+      overflow: clip;
+      overflow-clip-margin: content-box;
+    }
+    .app-select::picker-icon {
+      display: none;
+    }
+    .app-select::picker(select) {
+      min-width: anchor-size(width);
+      max-width: min(32rem, 95vw);
+      max-height: min(22rem, 60vh);
+      margin: 0.25rem 0;
+      padding: 0.25rem;
+      overflow-y: auto;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 0.75rem;
+      background-color: rgba(15, 23, 42, 0.97);
+      box-shadow: 0 18px 40px -12px rgba(2, 6, 23, 0.8);
+      color: #f8fafc;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.38) transparent;
+    }
+    .app-select option {
+      min-height: 0;
+      padding: 0.375rem 0.625rem;
+      border-radius: 0.5rem;
+      background-color: transparent;
+      white-space: normal;
+    }
+    .app-select option:hover,
+    .app-select option:focus-visible {
+      outline: none;
+      background-color: rgba(255, 255, 255, 0.12);
+    }
+    .app-select option:checked {
+      background-color: rgba(37, 99, 235, 0.55);
+    }
+    .app-select option:disabled {
+      background-color: transparent;
+      opacity: 0.4;
+    }
+    .app-select option::checkmark {
+      display: none;
+    }
+    .app-select optgroup {
+      background-color: transparent;
+      color: rgba(226, 232, 240, 0.65);
+      font-size: 0.6875rem;
+      font-weight: 500;
+    }
+    .app-select optgroup option {
+      color: #f8fafc;
+      font-size: 0.75rem;
+      font-weight: 400;
+    }
+  }
+}
+
 /* Fix MapLibre GL positioning issue */
 .maplibregl-map {
   position: absolute !important;

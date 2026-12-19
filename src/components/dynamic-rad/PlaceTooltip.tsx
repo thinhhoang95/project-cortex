@@ -1,6 +1,7 @@
 "use client";
 
-import { formatCount, formatLevels, formatNm, KIND_LABELS, type RadComponent } from "@/lib/dynamicRad";
+import { FLIGHTS_ICON, GROUP_ICONS, IconText, NM_ICON, RULES_ICON } from "@/components/dynamic-rad/ui";
+import { formatCount, formatLevels, formatNm, kindGroup, KIND_LABELS, type RadComponent } from "@/lib/dynamicRad";
 
 const WIDTH = 320;
 
@@ -21,7 +22,7 @@ export default function PlaceTooltip({ item, x, y }: { item: RadComponent; x: nu
     >
       <div className="flex items-baseline justify-between gap-3">
         <span className="min-w-0 truncate text-sm font-semibold">{item.name}</span>
-        <span className="shrink-0 text-[11px] text-white/60">{KIND_LABELS[item.kind]}</span>
+        <IconText icon={GROUP_ICONS[kindGroup(item.kind)]} className="shrink-0 text-[11px] text-white/60">{KIND_LABELS[item.kind]}</IconText>
       </div>
       {item.kind === "area" && (
         <div className="text-[11px] text-white/60">
@@ -30,10 +31,16 @@ export default function PlaceTooltip({ item, x, y }: { item: RadComponent; x: nu
         </div>
       )}
       <div className="mt-2 flex items-baseline gap-2">
-        <span className="text-xl font-semibold">{formatNm(item.nm)} NM</span>
-        <span className="text-xs text-white/70">
-          extra, {formatCount(item.flights)} flights, {formatCount(item.rules)} {item.rules === 1 ? "rule" : "rules"}
-        </span>
+        <IconText icon={NM_ICON} className="text-xl font-semibold">{formatNm(item.nm)} NM</IconText>
+        <span className="text-xs text-white/70">extra</span>
+      </div>
+      <div className="mt-1 flex items-center gap-3 text-xs text-white/70">
+        <IconText icon={FLIGHTS_ICON}>
+          {formatCount(item.flights)} {item.flights === 1 ? "flight" : "flights"}
+        </IconText>
+        <IconText icon={RULES_ICON}>
+          {formatCount(item.rules)} {item.rules === 1 ? "rule" : "rules"}
+        </IconText>
       </div>
       <table className="mt-2 w-full text-xs">
         <tbody>

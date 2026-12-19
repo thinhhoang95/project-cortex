@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { FocusEvent, HTMLAttributes, MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import Select from "@/components/Select";
 import FlightListStatistics from '@/components/FlightListStatistics';
 import AgentGaResultSummaryPanel from '@/components/AgentGaResultSummaryPanel';
 import AgentSaResultSummaryPanel from '@/components/AgentSaResultSummaryPanel';
@@ -2749,8 +2750,9 @@ export default function AgentResultSummaryComponent({
                         />
                       </div>
                       <div className="flex items-center justify-start lg:justify-end gap-2">
-                        <select
-                          className="h-[40px] px-3 text-[12px] rounded-md bg-white/10 border border-white/20 text-white/90 focus:outline-none"
+                        <Select
+                          size="sm"
+                          className="h-[40px]"
                           value={occSortMode}
                           aria-label="Occupancy pre-post sort"
                           onChange={(e) => setOccSortMode(e.currentTarget.value as OccupancyPrePostSortMode)}
@@ -2797,7 +2799,7 @@ export default function AgentResultSummaryComponent({
                             Total Excess Induced
                           </option>
                           <option value="exceedance">By Exceedances</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
 

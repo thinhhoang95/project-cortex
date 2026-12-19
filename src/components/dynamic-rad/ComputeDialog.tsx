@@ -1,9 +1,10 @@
 "use client";
 
+import { ArrowLeft, ChartColumn, ChevronDown, MapPin, Minimize2, Play, Plane, Square } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import ModalDialog from "@/components/ModalDialog";
-import { BUTTON, FIELD, JobProgress, MUTED, Notes, PRIMARY, Problem, SearchBox } from "@/components/dynamic-rad/ui";
+import { BUTTON, FIELD, JobProgress, MUTED, Notes, PRIMARY, Problem, SearchBox, Waiting } from "@/components/dynamic-rad/ui";
 import {
   EDIT_LABELS,
   formatCount,
@@ -53,9 +54,11 @@ export default function ComputeDialog(props: Props) {
         <p className={`text-xs ${MUTED}`}>You can close this window. The computation goes on, and its results open when it is done.</p>
         <div className="flex justify-end gap-2">
           <button type="button" className={BUTTON} onClick={compute.onCancel}>
+            <Square aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             Stop the computation
           </button>
           <button type="button" className={PRIMARY} onClick={onClose}>
+            <Minimize2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             Run in the background
           </button>
         </div>
@@ -64,7 +67,7 @@ export default function ComputeDialog(props: Props) {
   } else if (preview.error || preview.job?.status === "failed" || preview.job?.status === "cancelled") {
     body = <Problem onRetry={preview.onRetry}>{preview.error ?? preview.job?.error ?? "The search was stopped."}</Problem>;
   } else if (!result) {
-    body = preview.job ? <JobProgress job={preview.job} /> : <p className={`text-sm ${MUTED}`}>Starting…</p>;
+    body = preview.job ? <JobProgress job={preview.job} /> : <p className="text-sm"><Waiting>Starting…</Waiting></p>;
   } else {
     body = (
       <>
@@ -77,6 +80,7 @@ export default function ComputeDialog(props: Props) {
             <div className="flex items-center gap-3">
               <p className="flex-1 text-sm">These edits have already been computed.</p>
               <button type="button" className={PRIMARY} onClick={onOpenExisting}>
+                <ChartColumn aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 Open the results
               </button>
             </div>
@@ -86,6 +90,7 @@ export default function ComputeDialog(props: Props) {
                 Correct {unread.map((rule) => rule.rule_id).join(", ")} or turn {unread.length === 1 ? "it" : "them"} off before computing.
               </p>
               <button type="button" className={PRIMARY} onClick={onClose}>
+                <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 Back to the edits
               </button>
             </div>
@@ -113,6 +118,7 @@ export default function ComputeDialog(props: Props) {
                 />
               </div>
               <button type="submit" className={PRIMARY}>
+                <Play aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 Compute, about {formatDuration(result.estimate_s)}
               </button>
             </form>
@@ -176,6 +182,7 @@ function Found({
     <>
       <div className="flex items-end gap-4">
         <p>
+          <Plane aria-hidden="true" className="mr-2 inline h-6 w-6 align-baseline text-white/60" />
           <span className="text-3xl font-semibold">{formatCount(result.affected)}</span>
           <span className="ml-2 text-sm text-white/80">
             {result.affected === 1 ? "flight is" : "flights are"} affected
@@ -185,6 +192,7 @@ function Found({
         <span className="flex-1" />
         {result.affected > 0 && (
           <button type="button" className={BUTTON} onClick={() => onShowFlights(result.flights.map((flight) => flight.flight_id))}>
+            <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             Show them on the map
           </button>
         )}
@@ -258,6 +266,7 @@ function Found({
             </div>
             {found.length > limit && (
               <button type="button" className={`${BUTTON} w-full`} onClick={() => setLimit(limit + PAGE)}>
+                <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 Show {Math.min(PAGE, found.length - limit)} more of {formatCount(found.length)}
               </button>
             )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { MapPin } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import ComplexityBottomControls from "@/components/ComplexityBottomControls";
@@ -10,12 +11,15 @@ import ComponentDetailPanel from "@/components/dynamic-rad/ComponentDetailPanel"
 import ComputeDialog from "@/components/dynamic-rad/ComputeDialog";
 import DynamicRadCanvas from "@/components/dynamic-rad/DynamicRadCanvas";
 import EditBasketPanel from "@/components/dynamic-rad/EditBasketPanel";
+import MapDisplayPanel, { type MapDisplay } from "@/components/dynamic-rad/MapDisplayPanel";
 import PlacesPanel from "@/components/dynamic-rad/PlacesPanel";
 import PlanPanel from "@/components/dynamic-rad/PlanPanel";
 import ResultsDialog from "@/components/dynamic-rad/ResultsDialog";
 import RuleEditorDialog, { type EditorTarget } from "@/components/dynamic-rad/RuleEditorDialog";
 import RulesPanel from "@/components/dynamic-rad/RulesPanel";
-import { PANEL, Problem, Segmented } from "@/components/dynamic-rad/ui";
+import { FlightMarksContext, flightKey, type FlightMark, type FlightTarget } from "@/components/dynamic-rad/flightMarks";
+import { RuleShapesContext, type DrawnRule } from "@/components/dynamic-rad/ruleShapeMarks";
+import { PANEL, Problem, RULES_ICON, Segmented } from "@/components/dynamic-rad/ui";
 import { useRadBasket } from "@/components/dynamic-rad/useRadBasket";
 import { errorText, useRadJob } from "@/components/dynamic-rad/useRadJob";
 import { useResourceDateGuard } from "@/components/useResourceDateGuard";
@@ -28,6 +32,7 @@ import {
   dynamicRadApi,
   editsKey,
   filterComponents,
+  forgetOtherTrajectories,
   layOverBase,
   type BasketItem,
   type ComponentDetail,
@@ -40,10 +45,18 @@ import {
   type RuleListItem,
 } from "@/lib/dynamicRad";
 import type { Trajectory } from "@/lib/models";
+import { isDrawn, type LegendKey } from "@/lib/ruleShapes";
 
 type View = { components: ComponentsResponse; trajectories: PlanTrajectories };
 
 const ALL_PLACES: PlaceFilter = { text: "", groups: { area: true, route: true, aerodrome: true } };
+/** Groups of flights that can be brought out on the map at once; one more takes the place of the oldest. */
+const MOST_MARKS = 6;
+const PREVIEW_MARK = "preview";
+/** Rules that can be drawn on the map at once; one more takes the place of the oldest. */
+const MOST_RULES = 8;
+const ALL_SHOWN: MapDisplay = { places: true, flights: true, before: true, after: true, names: true };
+const NO_FLIGHTS: Trajectory[] = [];
 
 export default function DynamicRadPage() {
   const { hydrated, ready, user, resourceDate } = useResourceDateGuard();
@@ -72,7 +85,17 @@ function DynamicRad() {
   const [result, setResult] = useState<ResultPayload | null>(null);
   const [resultError, setResultError] = useState<string | null>(null);
   const [resultAttempt, setResultAttempt] = useState(0);
-  const [marked, setMarked] = useState<string[]>([]);
+  const [marks, setMarks] = useState<FlightMark[]>([]);
+  const [finding, setFinding] = useState<{ key: string; label: string } | null>(null);
+  const [markError, setMarkError] = useState<string | null>(null);
+  /** The group that was added last: the map moves to it. */
+  const [lastMark, setLastMark] = useState<string | null>(null);
+  const [display, setDisplay] = useState<MapDisplay>(ALL_SHOWN);
+  const [drawnRules, setDrawnRules] = useState<DrawnRule[]>([]);
+  const [ruleLoading, setRuleLoading] = useState<string | null>(null);
+  const [ruleError, setRuleError] = useState<string | null>(null);
+  const [hiddenRoles, setHiddenRoles] = useState<ReadonlySet<LegendKey>>(new Set());
+  const [focus, setFocus] = useState<{ key: string; bounds: [number, number, number, number] } | null>(null);
   const [leftHidden, setLeftHidden] = useState(false);
   const [rightHidden, setRightHidden] = useState(false);
   const [basketSmall, setBasketSmall] = useState(false);
@@ -83,6 +106,7 @@ function DynamicRad() {
       const next = await dynamicRadApi.status();
       setStatus(next);
       setProblem(null);
+      void forgetOtherTrajectories(next.plans.map((item) => item.plan));
       return next;
     } catch (reason) {
       setProblem(errorText(reason));
@@ -110,7 +134,8 @@ function DynamicRad() {
   const showPlan = (id: string) => {
     setPlanId(id);
     setSide("after");
-    setMarked([]);
+    setMarks([]);
+    setMarkError(null);
   };
 
   const { adopt: adoptPrepare } = prepare;
@@ -192,9 +217,83 @@ function DynamicRad() {
     [planned],
   );
   const highlight = useMemo(() => {
-    const ids = new Set(marked);
+    const ids = new Set(marks.flatMap((mark) => mark.ids));
     return ids.size ? tracks.filter((track) => ids.has(track.flightId)) : [];
-  }, [marked, tracks]);
+  }, [marks, tracks]);
+
+  // -- flights brought out on the map ------------------------------------------------------------------------------------
+  const addMark = useCallback((mark: FlightMark) => {
+    setMarks((now) => [...now.filter((item) => item.key !== mark.key).slice(1 - MOST_MARKS), mark]);
+    setLastMark(mark.key);
+    setDisplay((now) => (now.flights ? now : { ...now, flights: true }));
+  }, []);
+  const asked = useRef<string | null>(null);
+  const toggleFlights = useCallback(
+    async (target: FlightTarget) => {
+      const key = flightKey(target);
+      setMarkError(null);
+      let shown = false;
+      setMarks((now) => {
+        shown = now.some((item) => item.key === key);
+        return shown ? now.filter((item) => item.key !== key) : now;
+      });
+      if (shown || asked.current === key) return;
+      asked.current = key;
+      setFinding({ key, label: `Finding the flights of ${target.label}…` });
+      try {
+        const found = await dynamicRadApi.ruleFlights(target.plan, "rule" in target ? { rule: target.rule } : { componentId: target.componentId });
+        if (asked.current !== key) return; // another one was asked for meanwhile
+        if (found.flights.length) addMark({ key, label: target.label, ids: found.flights });
+        else setMarkError(`${target.label} makes no flight of this plan longer.`);
+      } catch (reason) {
+        if (asked.current === key) setMarkError(errorText(reason));
+      } finally {
+        if (asked.current === key) {
+          asked.current = null;
+          setFinding(null);
+        }
+      }
+    },
+    [addMark],
+  );
+  const flightMarks = useMemo(
+    () => ({ shown: new Set(marks.map((mark) => mark.key)), loading: finding?.key ?? null, toggle: (target: FlightTarget) => void toggleFlights(target) }),
+    [finding, marks, toggleFlights],
+  );
+
+  // -- rules drawn on the map ---------------------------------------------------------------------------------------------
+  const focusCount = useRef(0);
+  const askedRule = useRef<string | null>(null);
+  const toggleRule = useCallback(async (rule: string) => {
+    setRuleError(null);
+    let shown = false;
+    setDrawnRules((now) => {
+      shown = now.some((item) => item.shape.rule === rule);
+      return shown ? now.filter((item) => item.shape.rule !== rule) : now;
+    });
+    if (shown || askedRule.current === rule) return;
+    askedRule.current = rule;
+    setRuleLoading(rule);
+    try {
+      const shape = { ...(await dynamicRadApi.ruleShape(rule)), rule };
+      if (askedRule.current !== rule) return; // another one was asked for meanwhile
+      setDrawnRules((now) => [...now.filter((item) => item.shape.rule !== rule).slice(1 - MOST_RULES), { shape, visible: true }]);
+      if (shape.bounds) setFocus({ key: `${rule} ${++focusCount.current}`, bounds: shape.bounds });
+      if (!isDrawn(shape)) setRuleError(`Nothing that ${rule} names has a place on the map${shape.undrawn.length ? `: ${shape.undrawn.slice(0, 6).join(", ")}` : ""}.`);
+    } catch (reason) {
+      if (askedRule.current === rule) setRuleError(errorText(reason));
+    } finally {
+      if (askedRule.current === rule) {
+        askedRule.current = null;
+        setRuleLoading(null);
+      }
+    }
+  }, []);
+  const ruleShapes = useMemo(
+    () => ({ shown: new Set(drawnRules.map((item) => item.shape.rule)), loading: ruleLoading, toggle: (rule: string) => void toggleRule(rule) }),
+    [drawnRules, ruleLoading, toggleRule],
+  );
+  const shapes = useMemo(() => drawnRules.filter((item) => item.visible).map((item) => item.shape), [drawnRules]);
 
   const components = useMemo(() => shownView?.components.components ?? [], [shownView]);
   const places = useMemo(() => filterComponents(components, filter), [components, filter]);
@@ -303,6 +402,8 @@ function DynamicRad() {
   const column = "absolute top-0 z-40 flex h-screen flex-col gap-4 overflow-y-auto no-scrollbar pb-28 pt-16 pointer-events-none transition-all duration-300 ease-in-out";
 
   return (
+    <FlightMarksContext.Provider value={flightMarks}>
+    <RuleShapesContext.Provider value={ruleShapes}>
     <main className="relative h-screen w-screen overflow-clip bg-slate-900">
       <Header />
       <DynamicRadCanvas
@@ -312,9 +413,15 @@ function DynamicRad() {
         selectedId={selectedId}
         onSelect={openPlace}
         outline={detail?.outline ?? null}
-        changedBefore={side === "after" ? changed.before : undefined}
-        changedAfter={side === "after" ? changed.after : undefined}
-        highlight={highlight}
+        changedBefore={side === "after" && display.before ? changed.before : undefined}
+        changedAfter={side === "after" && display.after ? changed.after : undefined}
+        highlight={display.flights ? highlight : NO_FLIGHTS}
+        fitKey={lastMark}
+        showPlaces={display.places}
+        shapes={shapes}
+        hiddenRoles={hiddenRoles}
+        showShapeNames={display.names}
+        focus={focus}
       />
       <PageLoadingIndicator visible={loading} text="Loading the planned routes..." />
 
@@ -348,8 +455,6 @@ function DynamicRad() {
               prepare={{ job: prepare.job, error: prepare.error, onStart: (id) => void prepare.start(() => dynamicRadApi.prepare(id)) }}
               newRoutes={editedView?.trajectories.newRoute.length ?? null}
               onResults={() => setResultOpen(true)}
-              marked={marked.length}
-              onUnmark={() => setMarked([])}
             />
           )}
         </div>
@@ -360,8 +465,8 @@ function DynamicRad() {
               value={tab}
               onChange={setTab}
               options={[
-                { value: "places", label: "Places" },
-                { value: "rules", label: "RAD rules" },
+                { value: "places", label: "Places", icon: MapPin },
+                { value: "rules", label: "RAD rules", icon: RULES_ICON },
               ]}
             />
             {/* both stay mounted, so that a search is still there after a look at the other list */}
@@ -401,6 +506,7 @@ function DynamicRad() {
           >
             <div className="pointer-events-auto flex shrink-0 flex-col">
               <EditBasketPanel
+                plan={baseId ?? ""}
                 items={basket.items}
                 annexes={status?.annexes ?? []}
                 minimized={basketSmall}
@@ -420,6 +526,7 @@ function DynamicRad() {
               <div className="pointer-events-auto">
                 <ComponentDetailPanel
                   key={selected.id}
+                  plan={shownId ?? ""}
                   item={selected}
                   detail={detail?.id === selected.id ? detail : null}
                   error={detailError}
@@ -439,7 +546,43 @@ function DynamicRad() {
         </>
       )}
 
-      <ComplexityBottomControls />
+      <ComplexityBottomControls
+        below={
+          shownView && (
+            <MapDisplayPanel
+              display={display}
+              onDisplay={setDisplay}
+              changed={plan?.base && side === "after" ? { before: changed.before.length, after: changed.after.length } : null}
+              marks={marks}
+              drawn={highlight.length}
+              finding={finding?.label ?? null}
+              onUnmark={(key) => setMarks((now) => (key ? now.filter((mark) => mark.key !== key) : []))}
+              rules={drawnRules}
+              ruleLoading={ruleLoading}
+              hiddenRoles={hiddenRoles}
+              onRole={(key) =>
+                setHiddenRoles((now) => {
+                  const next = new Set(now);
+                  if (!next.delete(key)) next.add(key);
+                  return next;
+                })
+              }
+              onRuleVisible={(rule) => setDrawnRules((now) => now.map((item) => (item.shape.rule === rule ? { ...item, visible: !item.visible } : item)))}
+              onRuleFocus={(rule) => {
+                const bounds = drawnRules.find((item) => item.shape.rule === rule)?.shape.bounds;
+                if (!bounds) return;
+                setDrawnRules((now) => now.map((item) => (item.shape.rule === rule ? { ...item, visible: true } : item)));
+                setFocus({ key: `${rule} ${++focusCount.current}`, bounds });
+              }}
+              onRuleRemove={(rule) => {
+                setDrawnRules((now) => (rule ? now.filter((item) => item.shape.rule !== rule) : []));
+                setRuleError(null);
+              }}
+              problem={markError ?? ruleError}
+            />
+          )
+        }
+      />
 
       {baseId && status && (
         <RuleEditorDialog
@@ -462,7 +605,7 @@ function DynamicRad() {
           if (baseId) void compute.start(() => dynamicRadApi.compute(baseId, edits, label, flights));
         }}
         onShowFlights={(ids) => {
-          setMarked(ids);
+          addMark({ key: PREVIEW_MARK, label: "affected by the edits", ids });
           setSide("before");
           setComputeOpen(false);
         }}
@@ -480,9 +623,12 @@ function DynamicRad() {
         result={result}
         error={resultError}
         onRetry={() => setResultAttempt(resultAttempt + 1)}
+        routes={changed}
         callsigns={callsigns}
         onShowFlight={showFlight}
       />
     </main>
+    </RuleShapesContext.Provider>
+    </FlightMarksContext.Provider>
   );
 }

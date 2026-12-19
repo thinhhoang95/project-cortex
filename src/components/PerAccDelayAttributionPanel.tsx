@@ -10,6 +10,7 @@ import {
   Tooltip,
   Bar,
 } from "recharts";
+import Select from "@/components/Select";
 import ShimmeringText from "@/components/ShimmeringText";
 import type { RegulationPlanPerAccAttrib, RegulationPlanPerAccAttribMode } from "@/lib/models";
 import { normalizePerAccAttribMode, PER_ACC_ATTRIB_MODE_OPTIONS } from "@/lib/perAccAttribution";
@@ -131,9 +132,9 @@ export default function PerAccDelayAttributionPanel({
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="text-[11px] uppercase tracking-wider text-white/60">Mode</div>
           {allowModeChange ? (
-            <select
+            <Select
               aria-label="Select per-ACC delay attribution mode"
-              className="h-8 px-3 rounded-md bg-white/10 border border-white/20 text-white/80 hover:bg-white/15 transition-colors text-[12px] disabled:opacity-60"
+              size="sm"
               value={mode}
               onChange={(event) => void onModeChange(event.currentTarget.value as RegulationPlanPerAccAttribMode)}
               disabled={loading}
@@ -143,7 +144,7 @@ export default function PerAccDelayAttributionPanel({
                   {option.label}
                 </option>
               ))}
-            </select>
+            </Select>
           ) : (
             <div className="rounded-md border border-white/15 bg-white/10 px-3 py-1.5 text-[12px] text-white/75">
               {resultModeLabel}

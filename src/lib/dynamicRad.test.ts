@@ -8,6 +8,7 @@ import {
   basketFromEdits,
   basketKey,
   changedFields,
+  boundsOf,
   changedRoutes,
   circleRadius,
   CIRCLE_MAX_RADIUS,
@@ -18,6 +19,7 @@ import {
   filterComponents,
   filterFlights,
   filterSectorRows,
+  flightDelta,
   formatDuration,
   formatLevels,
   formatNm,
@@ -28,6 +30,7 @@ import {
   percentChange,
   readErrorAnswer,
   sectorRows,
+  slotAt,
   sortFlights,
   sortSectorRows,
   unreadRules,
@@ -40,6 +43,7 @@ import {
   type ResultFlight,
   type SectorCounts,
 } from "@/lib/dynamicRad";
+import type { Trajectory } from "@/lib/models";
 
 // -- trajectories --------------------------------------------------------------------------------------------------------
 /** The layout of `views.pack_trajectories` in the backend. */
@@ -134,6 +138,16 @@ describe("an edited plan over its base", () => {
     const { before, after } = changedRoutes(base, edited);
     expect(after.map((flight) => flight.flightId)).toEqual(["b", "e"]); // c was planned again and kept its route
     expect(before.map((flight) => flight.flightId)).toEqual(["b", "d"]); // d lost its route
+  });
+
+  it("frames flights, and leaves the far ends out when asked", () => {
+    const track = (coords: number[][]) => ({ flightId: "x", coords }) as unknown as Trajectory;
+    const near = Array.from({ length: 98 }, (_, i) => [i / 10, 40 + i / 100]);
+    const tracks = [track(near), track([[-70, 10], [120, 60]])];
+    expect(boundsOf(tracks)).toEqual([-70, 10, 120, 60]);
+    expect(boundsOf(tracks, 0.02)).toEqual([0.1, 40.01, 9.6, 40.96]);
+    expect(boundsOf([])).toBeNull();
+    expect(boundsOf([track([[3, 4]])], 0.1)).toEqual([3, 4, 3, 4]);
   });
 });
 
@@ -277,8 +291,11 @@ describe("sector table", () => {
 });
 
 describe("flight table", () => {
+  // the cost of a route is some miles above the distance flown; the table shows the distance
   const flight = (flight_id: string, base_nm: number | null, edited_nm: number | null, new_route = true): ResultFlight => ({
-    flight_id, origin: "EGLL", destination: flight_id === "1" ? "EDDF" : "LFPG", eobt: "", groups: ["B"], rules: ["LF1"], new_route, base_nm, edited_nm,
+    flight_id, origin: "EGLL", destination: flight_id === "1" ? "EDDF" : "LFPG", eobt: "", groups: ["B"], rules: ["LF1"], new_route,
+    base_nm: base_nm === null ? null : base_nm + 7, edited_nm: edited_nm === null ? null : edited_nm + 3,
+    base_flown_nm: base_nm, edited_flown_nm: edited_nm,
   });
   const flights = [flight("1", 100, 90), flight("2", 100, 130), flight("3", 100, null), flight("4", 80, 80, false)];
 
@@ -293,6 +310,16 @@ describe("flight table", () => {
     const order = (descending: boolean) => sortFlights(flights, { by: "delta", descending }).map((item) => item.flight_id);
     expect(order(false)).toEqual(["1", "4", "2", "3"]);
     expect(order(true)).toEqual(["2", "4", "1", "3"]);
+    expect(flights.map(flightDelta)).toEqual([-10, 30, null, 0]);
+  });
+});
+
+describe("the clock on the counts", () => {
+  const slots = [0, 1, 2].map((index) => ({ index, start_s: index * 1800, end_s: (index + 1) * 1800, label: "" }));
+
+  it("names the half hour that holds a time", () => {
+    expect([0, 1799, 1800, 5399].map((t) => slotAt(slots, t))).toEqual([0, 0, 1, 2]);
+    expect([-1, 5400, 90000].map((t) => slotAt(slots, t))).toEqual([null, null, null]);
   });
 });
 
@@ -324,5 +351,26 @@ describe("requests", () => {
     await expect(dynamicRadApi.components("p")).rejects.toMatchObject({ status: 409, code: "not_prepared", message: "later" });
     fetched.mockResolvedValueOnce(new Response("<html>", { status: 500 }));
     await expect(dynamicRadApi.result("p")).rejects.toBeInstanceOf(DynamicRadError);
+  });
+
+  it("ask for the flights of a rule or of a place, and for the routes of one flight", async () => {
+    const fetched = vi.mocked(authFetch);
+    fetched.mockReset();
+    fetched.mockImplementation(async () => Response.json({ flights: [] }));
+    await dynamicRadApi.ruleFlights("p", { rule: "LF 1" });
+    await dynamicRadApi.ruleFlights("p", { componentId: "area:LFFF" });
+    await dynamicRadApi.flight("p", "26");
+    expect(fetched.mock.calls.map((call) => call[0])).toEqual([
+      "/api/dynamic_rad/rule_flights?plan=p&rule=LF+1",
+      "/api/dynamic_rad/rule_flights?plan=p&component_id=area%3ALFFF",
+      "/api/dynamic_rad/flight?plan=p&flight_id=26",
+    ]);
+  });
+
+  it("say that the routes of a plan cannot be loaded, with the status of the server", async () => {
+    vi.mocked(authFetch).mockReset();
+    vi.mocked(authFetch).mockResolvedValueOnce(new Response("{}", { status: 409 }));
+    await expect(dynamicRadApi.trajectories("p")).rejects.toMatchObject({ name: "DynamicRadError", status: 409 });
+    expect(vi.mocked(authFetch).mock.calls[0][0]).toBe("/api/dynamic_rad/trajectories?plan=p");
   });
 });

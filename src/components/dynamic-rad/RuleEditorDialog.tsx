@@ -1,9 +1,12 @@
 "use client";
 
+import { Ban, Copy, RotateCcw, ShoppingBasket, Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import ModalDialog from "@/components/ModalDialog";
-import { BUTTON, FIELD, MUTED, Notes, PRIMARY, Problem, Select } from "@/components/dynamic-rad/ui";
+import { FlightsButton } from "@/components/dynamic-rad/flightMarks";
+import { RuleShapeButton } from "@/components/dynamic-rad/ruleShapeMarks";
+import { BUTTON, FIELD, IconText, MUTED, NM_ICON, Notes, PRIMARY, Problem, Select, Waiting } from "@/components/dynamic-rad/ui";
 import { errorText } from "@/components/dynamic-rad/useRadJob";
 import {
   basketKey,
@@ -12,7 +15,6 @@ import {
   COLUMN_EXAMPLES,
   dynamicRadApi,
   DynamicRadError,
-  formatCount,
   formatNm,
   idColumn,
   workbookValues,
@@ -87,9 +89,10 @@ function Columns({
               {changed && original && (
                 <button
                   type="button"
-                  className="text-[11px] text-white/70 underline underline-offset-2 hover:text-white"
+                  className="inline-flex items-center gap-1 text-[11px] text-white/70 underline underline-offset-2 hover:text-white"
                   onClick={() => onChange(key, original[key] ?? "")}
                 >
+                  <Undo2 aria-hidden="true" className="h-3 w-3" />
                   Put back
                 </button>
               )}
@@ -174,17 +177,34 @@ function WorkbookRule({
       onClose={onClose}
       title={<span className="font-mono">{ruleId}</span>}
       description={
-        rule &&
-        `${rule.annex_name}${rule.place ? `, ${rule.place.label}` : ""}. ${
-          rule.flights ? `${formatNm(rule.nm)} NM extra for ${formatCount(rule.flights)} flights in this plan.` : "No share of the extra miles in this plan."
-        }`
+        rule && (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{`${rule.annex_name}${rule.place ? `, ${rule.place.label}` : ""}.`}</span>
+            {/* the dialog covers the map, so it closes when the rule is drawn there */}
+            <RuleShapeButton rule={rule.rule_id} onToggled={onClose} />
+            {rule.flights ? (
+              <>
+                <IconText icon={NM_ICON}>{formatNm(rule.nm)} NM extra for</IconText>
+                {/* the dialog covers the map, so it closes when the flights are put there */}
+                <FlightsButton target={{ plan, rule: rule.rule_id, label: rule.rule_id }} count={rule.flights} onToggled={onClose} />
+                <span>in this plan.</span>
+              </>
+            ) : (
+              <span>No share of the extra miles in this plan.</span>
+            )}
+          </span>
+        )
       }
       width="w-[min(760px,95vw)]"
       height="h-auto max-h-[90vh]"
     >
       <div className="space-y-4 p-6">
         {error && <Problem onRetry={() => setAttempt(attempt + 1)}>{error}</Problem>}
-        {!rule && !error && <p className={`text-sm ${MUTED}`}>Loading the rule…</p>}
+        {!rule && !error && (
+          <p className="text-sm">
+            <Waiting>Loading the rule…</Waiting>
+          </p>
+        )}
         {rule && (
           <>
             {edit?.op === "remove" && <Notes items={["This rule is cancelled in the edit basket. Saving a change here replaces that."]} />}
@@ -223,6 +243,7 @@ function WorkbookRule({
             {rule.editable && (
               <div className="flex flex-wrap items-center gap-2 border-t border-white/15 pt-4">
                 <button type="button" className={BUTTON} onClick={() => onSave(item("remove", {}))} disabled={edit?.op === "remove"}>
+                  <Ban aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                   Cancel this rule
                 </button>
                 <button
@@ -230,6 +251,7 @@ function WorkbookRule({
                   className={BUTTON}
                   onClick={() => onCopy({ ...item("add", draft), key: "", ruleId: "", original: {}, nm: 0, flights: 0 })}
                 >
+                  <Copy aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                   Copy as a new rule
                 </button>
                 {edit && (
@@ -241,11 +263,13 @@ function WorkbookRule({
                       onClose();
                     }}
                   >
+                    <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                     Reset to the workbook
                   </button>
                 )}
                 <span className="flex-1" />
                 <button type="button" className={PRIMARY} disabled={!changed} onClick={() => onSave(item("change", fields))}>
+                  <ShoppingBasket aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                   Put change in basket
                 </button>
               </div>
@@ -329,7 +353,7 @@ function NewRule({ plan, annexes, basket, start, onClose, onSave, onRemoveEdit }
               label="Annex"
               value={annex}
               onChange={setAnnex}
-              className="w-full !py-2"
+              className="h-[34px] w-full"
               options={annexes.map((item) => ({ value: item.key, label: item.name }))}
             />
           </div>
@@ -344,10 +368,12 @@ function NewRule({ plan, annexes, basket, start, onClose, onSave, onRemoveEdit }
         {error && <Problem>{error}</Problem>}
         <div className="flex justify-end gap-2 border-t border-white/15 pt-4">
           <button type="button" className={BUTTON} onClick={onClose}>
+            <X aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             Close
           </button>
           <button type="submit" className={PRIMARY} disabled={!id || !filled || checking}>
-            {checking ? "Checking the id…" : "Put rule in basket"}
+            <ShoppingBasket aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            {checking ? <Waiting>Checking the id…</Waiting> : "Put rule in basket"}
           </button>
         </div>
       </form>

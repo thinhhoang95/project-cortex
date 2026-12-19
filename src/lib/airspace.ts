@@ -1,6 +1,5 @@
-import { fetchCached } from "./cache";
+import { fetchMapData } from "./mapData";
 
 export async function loadSectors(url: string): Promise<GeoJSON.FeatureCollection> {
-  const resp = await fetchCached(url);
-  return resp.json();
+  return (await fetchMapData(url)).json();
 }

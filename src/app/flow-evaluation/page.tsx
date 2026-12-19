@@ -2,6 +2,7 @@
 import { ArrowRight, ChevronRight, CircleX, Play, Sparkles, TriangleAlert, Upload } from "lucide-react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Select from "@/components/Select";
 import Header from "@/components/Header";
 import TimeScaleControl from "@/components/TimeScaleControl";
 import ShimmeringText from "@/components/ShimmeringText";
@@ -22,7 +23,7 @@ import {
 import { useSimStore } from "@/components/useSimStore";
 import { useHotspotSettingsStore } from "@/components/useHotspotSettingsStore";
 import { loadTrajectories } from "@/lib/flights";
-import { getFlightsCsvPath } from "@/lib/dataPaths";
+import { getResourcePathsForDate } from "@/lib/dataPaths";
 import { normalizeCapacity } from "@/lib/capacity";
 import { resolveHotspotColor } from "@/lib/hotspotColoring";
 import {
@@ -989,7 +990,7 @@ function FlowEvaluationPageContent() {
     (async () => {
       try {
         if (!resourceDate) throw new Error("No resource date selected");
-        const tracks = await loadTrajectories(getFlightsCsvPath(resourceDate));
+        const tracks = await loadTrajectories(getResourcePathsForDate(resourceDate).flights);
         if (cancelled) return;
         setBaselineFlights(tracks);
       } catch (e) {
@@ -2118,8 +2119,9 @@ function FlowEvaluationPageContent() {
               <div className="flex flex-wrap items-center gap-3 justify-start w-full sm:w-auto">
                 {(seriesView === 'demand' || seriesView === 'occupancy') && (
                   <div className="flex items-center gap-2">
-                    <select
-                      className="h-[42px] px-3 text-[12px] rounded-md bg-white/10 border border-white/20 text-white/90 focus:outline-none"
+                    <Select
+                      size="sm"
+                      className="h-[42px]"
                       value={rippleSortMode}
                       aria-label="Ripple sort"
                       onChange={(e) => setRippleSortMode(e.currentTarget.value as 'total' | 'abs_change')}
@@ -2132,14 +2134,15 @@ function FlowEvaluationPageContent() {
                       >
                         Rank by Absolute Changes (Pre vs Post)
                       </option>
-                    </select>
+                    </Select>
                   </div>
                 )}
 
           {seriesView === 'occupancy_original' && (
                   <div className="flex items-center gap-2">
-                    <select
-                      className="h-[42px] px-3 text-[12px] rounded-md bg-white/10 border border-white/20 text-white/90 focus:outline-none"
+                    <Select
+                      size="sm"
+                      className="h-[42px]"
                       value={occOrigSortMode}
                       aria-label="Occupancy original sort"
                       onChange={(e) => setOccOrigSortMode(e.currentTarget.value as 'total' | 'flow_absolute' | 'flow_relative' | 'exceedance')}
@@ -2148,13 +2151,14 @@ function FlowEvaluationPageContent() {
                       <option value="flow_absolute">Rank by Flow Absolute</option>
                       <option value="flow_relative">Rank by Flow Relative</option>
                       <option value="exceedance">By Exceedances</option>
-                    </select>
+                    </Select>
                   </div>
                 )}
                 {seriesView === 'occupancy_all' && (
                   <div className="flex items-center gap-2">
-                    <select
-                      className="h-[42px] px-3 text-[12px] rounded-md bg-white/10 border border-white/20 text-white/90 focus:outline-none"
+                    <Select
+                      size="sm"
+                      className="h-[42px]"
                       value={occAllSortMode}
                       aria-label="Occupancy pre-post sort"
                       onChange={(e) => setOccAllSortMode(e.currentTarget.value as OccupancyPrePostSortMode)}
@@ -2201,7 +2205,7 @@ function FlowEvaluationPageContent() {
                         Total Excess Induced
                       </option>
                       <option value="exceedance">By Exceedances</option>
-                    </select>
+                    </Select>
                   </div>
                 )}
               </div>
@@ -2849,17 +2853,17 @@ function FlowEvaluationPageContent() {
               <div className="text-[12px] text-amber-200">
                 You already have {snapshotCount} snapshots. Select one to replace or cancel.
               </div>
-              <select
+              <Select
                 value={snapshotReplaceId || ''}
                 onChange={(e) => setSnapshotReplaceId(e.currentTarget.value || null)}
-                className="w-full px-3 py-2 rounded-md bg-white/10 border border-white/20 text-white focus:border-white/40 outline-none"
+                className="w-full"
               >
                 {snapshotList.map((snap) => (
                   <option key={snap.id} value={snap.id}>
                     {snap.description || 'Untitled'} · {new Date(snap.createdAt).toLocaleString()}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
 
@@ -3308,15 +3312,15 @@ function AirportDelayAttributionView({
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="text-[11px] uppercase tracking-wider text-white/60">Airport delay comparison</div>
           <div className="flex items-center gap-3 text-[11px] text-white/60">
-            <select
+            <Select
               aria-label="Select airport delay comparison metric"
-              className="h-8 px-3 rounded-md bg-white/10 border border-white/20 text-white/80 hover:bg-white/15 transition-colors text-[12px]"
+              size="sm"
               value={airportChartMetric}
               onChange={(event) => setAirportChartMetric(event.currentTarget.value as 'delay' | 'flights')}
             >
               <option value="delay">Total delay (min)</option>
               <option value="flights">Delayed flights</option>
-            </select>
+            </Select>
             <div>{chartSummaryText}</div>
           </div>
         </div>

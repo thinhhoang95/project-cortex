@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import ResourceStateHistoryControl from "@/components/ResourceStateHistoryControl";
 import ViewOptionsControl from "@/components/ViewOptionsControl";
 import {
@@ -9,7 +10,8 @@ import {
 } from "@/components/useBottomControlsAutoPosition";
 import { useSimStore } from "@/components/useSimStore";
 
-export default function ComplexityBottomControls() {
+/** `below` is shown under the clock and the view options, and goes away with them. */
+export default function ComplexityBottomControls({ below }: { below?: ReactNode } = {}) {
   const viewOptionsMinimized = useSimStore((state) => state.viewOptionsMinimized);
   const setViewOptionsMinimized = useSimStore((state) => state.setViewOptionsMinimized);
   const { anchorRef, offsetX } = useBottomControlsAutoPosition();
@@ -30,6 +32,7 @@ export default function ComplexityBottomControls() {
         >
           <ResourceStateHistoryControl embedded />
           <ViewOptionsControl embedded lockedAirspaceDisplayMode="es" />
+          {below}
         </div>
       </div>
       <div

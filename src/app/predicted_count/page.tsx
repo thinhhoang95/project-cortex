@@ -7,7 +7,7 @@ import ShimmeringText from "@/components/ShimmeringText";
 import TimeScaleControl from "@/components/TimeScaleControl";
 import TrafficVolumeInfoTooltip from "@/components/TrafficVolumeInfoTooltip";
 import TrafficOverloadBar, { TrafficOverloadDatum } from "@/components/TrafficOverloadBar";
-import SelectChevron from "@/components/SelectChevron";
+import Select from "@/components/Select";
 import { useResourceDateGuard } from "@/components/useResourceDateGuard";
 import { useSimStore } from "@/components/useSimStore";
 import { useHotspotSettingsStore } from "@/components/useHotspotSettingsStore";
@@ -214,17 +214,14 @@ export default function PredictedCountPage() {
               </div>
               <div>
                 <div className="text-[11px] opacity-80 mb-1 text-white">Sort by</div>
-                <div className="relative">
-                  <select
-                    value={tvSorting}
-                    onChange={(e) => setTvSorting(e.currentTarget.value)}
-                    className="w-full appearance-none pl-3 pr-10 py-2 bg-white/10 border border-white/20 rounded-lg focus:outline-none text-white"
-                  >
-                    <option value="highest_mean_exceedance">Highest Mean Exceedance</option>
-                    <option value="highest_mean_demand">Highest Mean Demand</option>
-                  </select>
-                  <SelectChevron />
-                </div>
+                <Select
+                  value={tvSorting}
+                  onChange={(e) => setTvSorting(e.currentTarget.value)}
+                  className="w-full"
+                >
+                  <option value="highest_mean_exceedance">Highest Mean Exceedance</option>
+                  <option value="highest_mean_demand">Highest Mean Demand</option>
+                </Select>
               </div>
               <div>
                 <div className="text-[11px] opacity-80 mb-1 text-white">Rolling hour</div>
