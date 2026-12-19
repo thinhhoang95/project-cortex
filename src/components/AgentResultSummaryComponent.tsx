@@ -15,6 +15,16 @@ import Select from "@/components/Select";
 import FlightListStatistics from '@/components/FlightListStatistics';
 import AgentGaResultSummaryPanel from '@/components/AgentGaResultSummaryPanel';
 import AgentSaResultSummaryPanel from '@/components/AgentSaResultSummaryPanel';
+import AgentFlowDefinitionStrip, {
+  type FlowDefinitionCardData,
+} from '@/components/AgentFlowDefinitionStrip';
+import AgentPlanKpiStrip, { type PlanKpiTile } from '@/components/AgentPlanKpiStrip';
+import AgentPlanSpatialMap, {
+  type PlanMapFlight,
+  type PlanMapFocus,
+  type PlanMapVolume,
+} from '@/components/AgentPlanSpatialMap';
+import AgentRewardHistoryCard from '@/components/AgentRewardHistoryCard';
 import FlightPathsMiniMap from '@/components/FlightPathsMiniMap';
 import OccupancyPrePostPanel, {
   type OccupancyPrePostSortMode,
@@ -22,7 +32,6 @@ import OccupancyPrePostPanel, {
 import PerAccDelayAttributionPanel from '@/components/PerAccDelayAttributionPanel';
 import PerStageRewardPanel, { type PerStageRewardEntry } from '@/components/PerStageRewardPanel';
 import TrafficVolumeInfoTooltip from '@/components/TrafficVolumeInfoTooltip';
-import TrafficVolumeMiniMap from '@/components/TrafficVolumeMiniMap';
 import TimeScaleControl from '@/components/TimeScaleControl';
 import ShimmeringText from '@/components/ShimmeringText';
 import VpfDefiningVolumes from '@/components/VpfDefiningVolumes';
@@ -48,13 +57,22 @@ import {
 } from '@/lib/flowExtractor';
 import { normalizePerAccAttribMode } from '@/lib/perAccAttribution';
 import {
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+  groupFlightRows,
+  sortFlightRows,
+  type FlightGroupMode,
+  type FlightRegulationRef,
+  type FlightSortMode,
+} from '@/lib/agentFlightRows';
+import {
+  binRangeToClockLabel,
+  normalizeBinRange,
+  parseBinRange,
+  summarizeDelays,
+  summarizeHotspotChanges,
+  unionBinRanges,
+  type BinRange,
+} from '@/lib/agentPlanStats';
+import { formatFlightLevel } from '@/lib/trafficVolumeFormat';
 
 interface AgentSolSummaryResponse {
   runs: AgentRunSummary[];
@@ -72,6 +90,7 @@ interface AgentRunSummary {
 }
 
 interface AgentRunBrowserEntry extends AgentSolListRun {
+  resource_date?: string | null;
   ref: AgentRunRef;
   solutions: AgentSolutionSummary[];
   metadata?: AgentRunMetadata;
@@ -105,6 +124,9 @@ interface AgentSolBestResponse {
 interface AgentSolutionBest {
   rank: number;
   proposal_rank?: number;
+  total_improvement?: number | null;
+  /** Objective improvement credited to each step, in step order. */
+  stage_deltas?: number[];
   metadata?: {
     last_updated?: string;
     [key: string]: unknown;
@@ -133,6 +155,9 @@ interface AgentSolutionRegulation {
   timeWindow?: string;
   step_number?: number;
   stepNumber?: number;
+  hotspot_key?: string | null;
+  /** Inclusive bins in which the rate applies. */
+  window_bins?: { start_bin?: number | null; end_bin?: number | null } | null;
   extractor_metadata?: Partial<VpfFlowMetadata> | null;
   [key: string]: unknown;
 }
@@ -233,6 +258,9 @@ interface FlowDefinitionRow {
   baselineRate: number | null;
   allowedRate: number | null;
   flightCount: number | null;
+  flightIds: string[];
+  regulationWindow: BinRange | null;
+  hotspotWindow: BinRange | null;
   metadata: FlowGroupMetadata | null;
 }
 
@@ -976,11 +1004,76 @@ function getRegDefiningTrafficVolumeIds(reg: AgentSolutionRegulation): string[] 
   return (flowMetadata.definingVolumes ?? []).map((volume) => volume.trafficVolumeId);
 }
 
+function getRegRegulationWindow(reg: AgentSolutionRegulation): BinRange | null {
+  const bins = reg.window_bins;
+  return normalizeBinRange(bins?.start_bin, bins?.end_bin);
+}
+
+function getRegHotspotWindow(reg: AgentSolutionRegulation): BinRange | null {
+  return parseBinRange(reg.hotspot_key) ?? parseBinRange(getRegTimeWindow(reg));
+}
+
+/** Bin size carried by the flow metadata, so windows can be labelled before details load. */
+function getRegTimeBinMinutes(regulations: AgentSolutionRegulation[]): number | null {
+  for (const reg of regulations) {
+    const metadata = getRegExtractorMetadata(reg);
+    const candidates = [
+      metadata?.primary_time_window?.time_bin_minutes,
+      ...(metadata?.flow_defining_volumes ?? []).map((volume) => volume?.time_window?.time_bin_minutes),
+    ];
+    for (const candidate of candidates) {
+      const value = Number(candidate);
+      if (Number.isFinite(value) && value > 0) return value;
+    }
+  }
+  return null;
+}
+
+/** Display fields of the regulated volume of a flow: unit, level band and hotspot estimates. */
+function describeRegulatedVolume(row: FlowDefinitionRow): {
+  unit: string | null;
+  flightLevelBand: string | null;
+  hotspotExcess: number | null;
+  flowShare: number | null;
+} {
+  const volumes = row.metadata?.definingVolumes ?? [];
+  const regulated =
+    volumes.find((volume) => volume.trafficVolumeId === row.controlVolume) ??
+    volumes.find((volume) => volume.isPrimary);
+  const info = regulated?.raw?.volume;
+  const airspaceId = String(info?.airspace_id ?? '').trim();
+  const aerodromeId = String(info?.aerodrome_id ?? '').trim();
+  const unit = airspaceId ? airspaceId.slice(0, 4) : aerodromeId ? aerodromeId.slice(0, 4) : null;
+
+  let flightLevelBand: string | null = null;
+  const minFl = Number(info?.min_fl);
+  const maxFl = Number(info?.max_fl);
+  if (info && Number.isFinite(minFl) && Number.isFinite(maxFl)) {
+    // 999 stands for "no upper limit" in the volume definitions.
+    flightLevelBand =
+      maxFl >= 999
+        ? minFl <= 0
+          ? 'all levels'
+          : `${formatFlightLevel(minFl)}+`
+        : `${formatFlightLevel(minFl)}–${String(Math.round(maxFl)).padStart(3, '0')}`;
+  }
+
+  const components = (row.metadata?.raw?.proxy_components ?? {}) as Record<string, unknown>;
+  const excess = Number(components.primary_excess);
+  const share = Number(components.primary_flow_share);
+  return {
+    unit,
+    flightLevelBand,
+    hotspotExcess: components.primary_excess != null && Number.isFinite(excess) ? excess : null,
+    flowShare: components.primary_flow_share != null && Number.isFinite(share) ? share : null,
+  };
+}
+
 function buildFlowDefinitionRows(
   regulations: AgentSolutionRegulation[],
   timeBinMinutes: number | null,
 ): FlowDefinitionRow[] {
-  type FlowDefinitionBucket = FlowDefinitionRow & {
+  type FlowDefinitionBucket = Omit<FlowDefinitionRow, 'flightIds'> & {
     order: number;
     flightIds: Set<string>;
     fallbackFlightCount: number | null;
@@ -1005,6 +1098,8 @@ function buildFlowDefinitionRows(
       ),
     );
     const fallbackFlightCount = extractNumeric(reg, FLIGHT_COUNT_KEYS);
+    const regulationWindow = getRegRegulationWindow(reg);
+    const hotspotWindow = getRegHotspotWindow(reg);
     const hasStableIdentity =
       stepNumber !== null || Boolean(flowId) || Boolean(controlVolume) || Boolean(timeWindow);
     const key = hasStableIdentity
@@ -1027,6 +1122,8 @@ function buildFlowDefinitionRows(
         baselineRate,
         allowedRate,
         flightCount: null,
+        regulationWindow,
+        hotspotWindow,
         metadata,
         order: order++,
         flightIds: new Set<string>(),
@@ -1040,6 +1137,8 @@ function buildFlowDefinitionRows(
       if (!bucket.timeWindow && timeWindow) bucket.timeWindow = timeWindow;
       if (bucket.baselineRate === null && baselineRate !== null) bucket.baselineRate = baselineRate;
       if (bucket.allowedRate === null && allowedRate !== null) bucket.allowedRate = allowedRate;
+      if (!bucket.regulationWindow && regulationWindow) bucket.regulationWindow = regulationWindow;
+      if (!bucket.hotspotWindow && hotspotWindow) bucket.hotspotWindow = hotspotWindow;
       if (
         (!bucket.metadata?.definingVolumes?.length && metadata?.definingVolumes?.length) ||
         (!bucket.metadata && metadata)
@@ -1072,6 +1171,9 @@ function buildFlowDefinitionRows(
       baselineRate: bucket.baselineRate,
       allowedRate: bucket.allowedRate,
       flightCount: bucket.flightIds.size > 0 ? bucket.flightIds.size : bucket.fallbackFlightCount,
+      flightIds: Array.from(bucket.flightIds),
+      regulationWindow: bucket.regulationWindow,
+      hotspotWindow: bucket.hotspotWindow,
       metadata: bucket.metadata,
     }));
 }
@@ -1473,18 +1575,6 @@ function pickOccupancySeries(
   return result;
 }
 
-const historicalTooltip = ({ active, payload }: any) => {
-  if (!active || !payload?.length) return null;
-  const entry = payload[0];
-  const { label, value } = entry;
-  return (
-    <div className="rounded-md border border-white/10 bg-slate-900/80 px-3 py-2 text-xs text-white shadow-md backdrop-blur">
-      <div className="font-medium text-white/90">{label}</div>
-      <div className="text-emerald-300">{formatImprovement(value)}</div>
-    </div>
-  );
-};
-
 export default function AgentResultSummaryComponent({
   className = '',
   endpoint = '/api/agent_sol_summary',
@@ -1517,6 +1607,9 @@ export default function AgentResultSummaryComponent({
   const [occSortMode, setOccSortMode] = useState<OccupancyPrePostSortMode>('total');
   const unpinGlobalTrafficVolume = useGlobalTVBasketStore((state) => state.unpinTv);
   const [isFlightsPaneOpen, setIsFlightsPaneOpen] = useState(false);
+  const [selectedFlowKey, setSelectedFlowKey] = useState<string | null>(null);
+  const [flightSortMode, setFlightSortMode] = useState<FlightSortMode>('delay');
+  const [flightGroupMode, setFlightGroupMode] = useState<FlightGroupMode>('none');
 
   const flights = useSimStore((state) => state.flights);
 
@@ -1753,6 +1846,7 @@ export default function AgentResultSummaryComponent({
 
   useEffect(() => {
     setSelectedFlightIds([]);
+    setSelectedFlowKey(null);
   }, [selectedRzRun?.run_id, selectedSolutionRank, selectedStepNumber, viewMode]);
 
   useEffect(() => {
@@ -1889,11 +1983,6 @@ export default function AgentResultSummaryComponent({
     );
   }, [selectedSolution, selectedSolutionSteps, selectedStepNumber]);
 
-  const selectedStepAggregate = useMemo(
-    () => (Number.isFinite(selectedStepNumber) ? stepAggregates.get(selectedStepNumber) : undefined),
-    [stepAggregates, selectedStepNumber],
-  );
-
   const solutionMetrics = useMemo(
     () => computeSolutionMetrics(selectedSolution, detailsData),
     [selectedSolution, detailsData],
@@ -1944,28 +2033,35 @@ export default function AgentResultSummaryComponent({
     [viewMode, selectedSolution, selectedStep, detailsData],
   );
 
-  const flowDefinitionRows = useMemo(
-    () => buildFlowDefinitionRows(viewRegulations, getDetailTimeBinMinutes(detailsData)),
-    [viewRegulations, detailsData],
+  const labelBinMinutes = useMemo(
+    () =>
+      getDetailTimeBinMinutes(detailsData) ??
+      getRegTimeBinMinutes(getSolutionRegulations(selectedSolution)),
+    [detailsData, selectedSolution],
   );
 
-  // Flow definitions for every step of the plan (not just the selected one), so the
-  // per-episode step grid can render each step's defining volumes inline.
+  const flowDefinitionRows = useMemo(
+    () => buildFlowDefinitionRows(viewRegulations, labelBinMinutes),
+    [viewRegulations, labelBinMinutes],
+  );
+
+  // Flow definitions of the whole plan, whatever the view: they feed the plan
+  // figures and the per-episode step grid.
+  const planFlowRows = useMemo(
+    () => buildFlowDefinitionRows(getSolutionRegulations(selectedSolution), labelBinMinutes),
+    [selectedSolution, labelBinMinutes],
+  );
+
   const flowDefinitionsByStep = useMemo(() => {
     const map = new Map<number, FlowDefinitionRow[]>();
-    if (viewMode !== 'per_episode' || !selectedSolution) return map;
-    const rows = buildFlowDefinitionRows(
-      getSolutionRegulations(selectedSolution),
-      getDetailTimeBinMinutes(detailsData),
-    );
-    for (const row of rows) {
+    for (const row of planFlowRows) {
       if (row.stepNumber === null) continue;
       const list = map.get(row.stepNumber);
       if (list) list.push(row);
       else map.set(row.stepNumber, [row]);
     }
     return map;
-  }, [viewMode, selectedSolution, detailsData]);
+  }, [planFlowRows]);
 
   const availableTrafficVolumes = useMemo(() => {
     const set = new Set<string>();
@@ -2057,82 +2153,187 @@ export default function AgentResultSummaryComponent({
     return summaries;
   }, [globalTvBasket.activePinnedIds, postCounts, preCounts, capacityCounts]);
 
-  const delayedFlightIds = useMemo(() => {
-    const delayed = flightRows
-      .filter((row) => row.delayMinutes > 0)
-      .map((row) => row.flightId);
-    if (delayed.length > 0) return delayed;
-    return flightRows.map((row) => row.flightId);
+  const delayByFlight = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of flightRows) map.set(row.flightId, row.delayMinutes);
+    return map;
   }, [flightRows]);
 
-  const solutionTrafficVolumeIds = useMemo(() => {
-    const set = new Set<string>();
-    for (const step of selectedSolutionSteps) {
-      const cv = getStepControlVolume(step);
-      if (cv) {
-        set.add(cv.trim());
-      }
-    }
-    const regs = Array.isArray(selectedSolution?.regulations)
-      ? selectedSolution.regulations
-      : [];
-    for (const reg of regs) {
-      const cv = getRegControlVolume(reg);
-      if (cv) {
-        set.add(cv.trim());
-      }
-    }
-    for (const reg of viewRegulations) {
-      const cv = getRegControlVolume(reg);
-      if (cv) {
-        set.add(cv.trim());
-      }
-      for (const tv of getRegDefiningTrafficVolumeIds(reg)) {
-        set.add(tv.trim());
-      }
-    }
-    return Array.from(set)
-      .filter((id) => id.length > 0)
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-  }, [selectedSolution?.regulations, selectedSolutionSteps, viewRegulations]);
+  const delaySummary = useMemo(
+    () => summarizeDelays(flightRows.map((row) => row.delayMinutes)),
+    [flightRows],
+  );
 
-  const flightPathsCard = (
+  const hotspotTotals = useMemo(
+    () => summarizeHotspotChanges(detailsData?.pre_post?.hotspot_change_summary),
+    [detailsData?.pre_post?.hotspot_change_summary],
+  );
+
+  const flowCards = useMemo<FlowDefinitionCardData[]>(() => {
+    const rewards = Array.isArray(selectedSolution?.stage_deltas) ? selectedSolution.stage_deltas : [];
+    return flowDefinitionRows.map((row) => {
+      const reward = row.stepNumber !== null ? Number(rewards[row.stepNumber - 1]) : Number.NaN;
+      return {
+        ...row,
+        rawTimeWindow: row.timeWindow,
+        reward: Number.isFinite(reward) ? reward : null,
+        ...describeRegulatedVolume(row),
+      };
+    });
+  }, [flowDefinitionRows, selectedSolution]);
+
+  const selectedFlowRow = useMemo(
+    () => flowDefinitionRows.find((row) => row.key === selectedFlowKey) ?? null,
+    [flowDefinitionRows, selectedFlowKey],
+  );
+
+  const mapFlights = useMemo<PlanMapFlight[]>(() => {
+    const delayed = flightRows.filter((row) => row.delayMinutes > 0);
+    return (delayed.length > 0 ? delayed : flightRows).map((row) => ({
+      flightId: row.flightId,
+      delayMinutes: row.delayMinutes,
+    }));
+  }, [flightRows]);
+
+  const mapVolumes = useMemo<PlanMapVolume[]>(() => {
+    type Regulated = { regulations: number; flights: Set<string>; windows: string[] };
+    const regulated = new Map<string, Regulated>();
+    const defining = new Map<string, number>();
+    for (const row of flowDefinitionRows) {
+      const tv = row.controlVolume?.trim();
+      if (tv) {
+        const entry = regulated.get(tv) ?? { regulations: 0, flights: new Set<string>(), windows: [] };
+        entry.regulations += 1;
+        row.flightIds.forEach((id) => entry.flights.add(id));
+        const label = binRangeToClockLabel(row.regulationWindow ?? row.hotspotWindow, labelBinMinutes);
+        if (label) entry.windows.push(label);
+        regulated.set(tv, entry);
+      }
+      for (const volume of row.metadata?.definingVolumes ?? []) {
+        defining.set(volume.trafficVolumeId, (defining.get(volume.trafficVolumeId) ?? 0) + 1);
+      }
+    }
+    const volumes: PlanMapVolume[] = [];
+    for (const [tv, entry] of regulated) {
+      let delay = 0;
+      for (const id of entry.flights) delay += delayByFlight.get(id) ?? 0;
+      const details = [
+        `${entry.regulations} regulation${entry.regulations === 1 ? '' : 's'} · ${entry.flights.size} flights${
+          delayByFlight.size > 0 ? ` · ${Math.round(delay)} min delay` : ''
+        }`,
+      ];
+      if (entry.windows.length > 0) {
+        const shown = entry.windows.slice(0, 3).join(', ');
+        details.push(`${shown}${entry.windows.length > 3 ? ` +${entry.windows.length - 3}` : ''} UTC`);
+      }
+      volumes.push({ trafficVolumeId: tv, role: 'regulated', details });
+    }
+    for (const [tv, count] of defining) {
+      if (regulated.has(tv)) continue;
+      volumes.push({
+        trafficVolumeId: tv,
+        role: 'defining',
+        details: [`Defines ${count} regulated flow${count === 1 ? '' : 's'}`],
+      });
+    }
+    return volumes;
+  }, [flowDefinitionRows, labelBinMinutes, delayByFlight]);
+
+  const mapFocus = useMemo<PlanMapFocus | null>(() => {
+    if (!selectedFlowRow) return null;
+    const volumeIds = new Set<string>();
+    if (selectedFlowRow.controlVolume) volumeIds.add(selectedFlowRow.controlVolume.trim());
+    for (const volume of selectedFlowRow.metadata?.definingVolumes ?? []) {
+      volumeIds.add(volume.trafficVolumeId);
+    }
+    const window = binRangeToClockLabel(
+      selectedFlowRow.regulationWindow ?? selectedFlowRow.hotspotWindow,
+      labelBinMinutes,
+    );
+    return {
+      label: [
+        selectedFlowRow.stepNumber !== null ? `Step ${selectedFlowRow.stepNumber}` : null,
+        selectedFlowRow.controlVolume,
+        window,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      flightIds: selectedFlowRow.flightIds,
+      volumeIds: Array.from(volumeIds),
+    };
+  }, [selectedFlowRow, labelBinMinutes]);
+
+  const regulationsByFlight = useMemo(() => {
+    const map = new Map<string, FlightRegulationRef[]>();
+    for (const row of flowDefinitionRows) {
+      const window = binRangeToClockLabel(row.regulationWindow ?? row.hotspotWindow, labelBinMinutes);
+      const label = [
+        row.stepNumber !== null ? `Step ${row.stepNumber}` : null,
+        row.controlVolume,
+        window,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      for (const flightId of row.flightIds) {
+        const list = map.get(flightId);
+        if (list) list.push({ key: row.key, label });
+        else map.set(flightId, [{ key: row.key, label }]);
+      }
+    }
+    return map;
+  }, [flowDefinitionRows, labelBinMinutes]);
+
+  // While a flow card is focused, the flight list shows the flights of that flow only.
+  const listedFlightRows = useMemo(() => {
+    if (!selectedFlowRow) return flightRows;
+    const members = new Set(selectedFlowRow.flightIds);
+    return flightRows.filter((row) => members.has(row.flightId));
+  }, [flightRows, selectedFlowRow]);
+
+  const selectedStepFlows = useMemo(
+    () => (viewMode === 'per_episode' ? flowDefinitionsByStep.get(selectedStepNumber) ?? [] : []),
+    [viewMode, flowDefinitionsByStep, selectedStepNumber],
+  );
+
+  const flowClockLabel = useCallback(
+    (row: FlowDefinitionRow): string | null => {
+      const clock = binRangeToClockLabel(row.regulationWindow ?? row.hotspotWindow, labelBinMinutes);
+      return clock ? `${clock} UTC` : row.timeWindow ?? null;
+    },
+    [labelBinMinutes],
+  );
+
+  const selectedStepSummary = useMemo(() => {
+    const parts = selectedStepFlows
+      .map((row) => [row.controlVolume, flowClockLabel(row)].filter(Boolean).join(' · '))
+      .filter((part) => part.length > 0);
+    const unique = Array.from(new Set(parts));
+    return unique.length > 0 ? unique.join(' / ') : null;
+  }, [selectedStepFlows, flowClockLabel]);
+
+  const flightGroups = useMemo(
+    () => groupFlightRows(listedFlightRows, flightGroupMode, flightSortMode, regulationsByFlight),
+    [listedFlightRows, flightGroupMode, flightSortMode, regulationsByFlight],
+  );
+
+  const spatialMapCard = (
     <div className="rounded-2xl border border-white/10 bg-black/30 px-4 py-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-white/80">
-          {viewMode === 'whole_plan' ? 'Spatial Overview' : 'Flight Paths'}
-        </h3>
-        {detailsLoading && (
-          <ShimmeringText text="Loading…" className="text-xs text-white/55 font-normal" />
-        )}
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold text-white/80">Spatial Overview</h3>
+        <p className="text-xs text-white/50">
+          {viewMode === 'whole_plan'
+            ? 'Delayed flights by delay, regulated traffic volumes and the other volumes that define the flows. Hover for details.'
+            : `Flights delayed after step ${selectedStepNumber} and the volumes of this step. Hover for details.`}
+        </p>
       </div>
-      {viewMode === 'whole_plan' ? (
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <div>
-            <div className="mb-2 text-[11px] uppercase tracking-wide text-white/45">
-              Flight Paths
-            </div>
-            <div className="h-[220px] overflow-hidden rounded-xl border border-white/10 bg-slate-950/70">
-              <FlightPathsMiniMap flightIds={delayedFlightIds} className="h-full w-full" />
-            </div>
-          </div>
-          <div>
-            <div className="mb-2 text-[11px] uppercase tracking-wide text-white/45">
-              Traffic Volumes
-            </div>
-            <div className="h-[220px] overflow-hidden rounded-xl border border-white/10 bg-slate-950/70">
-              <TrafficVolumeMiniMap
-                trafficVolumeIds={solutionTrafficVolumeIds}
-                className="h-full w-full"
-              />
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="mt-3 h-[220px] overflow-hidden rounded-xl border border-white/10 bg-slate-950/70">
-          <FlightPathsMiniMap flightIds={delayedFlightIds} className="h-full w-full" />
-        </div>
-      )}
+      <AgentPlanSpatialMap
+        className={viewMode === 'whole_plan' ? 'mt-3 h-[460px]' : 'mt-3 h-[400px]'}
+        flights={mapFlights}
+        volumes={mapVolumes}
+        focus={mapFocus}
+        onClearFocus={() => setSelectedFlowKey(null)}
+        loading={detailsLoading}
+      />
     </div>
   );
 
@@ -2209,30 +2410,146 @@ export default function AgentResultSummaryComponent({
     [flightsById],
   );
 
-  const solutionMetricItems = useMemo(
-    () => [
-      { label: 'Flows', value: formatCount(solutionMetrics.flows) },
-      { label: 'Flights', value: formatCount(solutionMetrics.flights ?? selectedStepAggregate?.flightCount) },
-      { label: 'Delay (min)', value: formatMinutes(solutionMetrics.delayMinutes) },
-    ],
-    [solutionMetrics, selectedStepAggregate],
-  );
-
   const runSolutionSummaries = selectedRzRun?.solutions ?? [];
-  const historicalRewardData =
-    selectedRzRun?.metadata?.historical_best?.map((entry) => ({
-      time: new Date(entry.ts_iso).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      value:
-        entry.best_total_improvement !== null &&
-        entry.best_total_improvement !== undefined
-          ? entry.best_total_improvement
-          : Number.NaN,
-    })) ?? [];
-  const latestHistoricalReward =
-    historicalRewardData[historicalRewardData.length - 1]?.value;
+  const selectedSolutionSummary = runSolutionSummaries.find(
+    (item) => item.rank === selectedSolutionRank,
+  );
+  const selectedImprovement =
+    selectedSolution?.total_improvement ?? selectedSolutionSummary?.total_improvement ?? null;
+  const bestImprovement =
+    bestSolutions[0]?.total_improvement ?? runSolutionSummaries[0]?.total_improvement ?? null;
+
+  const kpiTiles = useMemo<PlanKpiTile[]>(() => {
+    if (!selectedSolution) return [];
+    const tiles: PlanKpiTile[] = [];
+    const solutionCount = bestSolutions.length;
+
+    const gap =
+      selectedImprovement !== null && bestImprovement !== null
+        ? selectedImprovement - bestImprovement
+        : null;
+    tiles.push({
+      key: 'objective',
+      label: 'Objective gain',
+      value: formatImprovement(selectedImprovement),
+      detail:
+        gap !== null && Math.abs(gap) >= 0.5
+          ? `Rank ${selectedSolutionRank} of ${solutionCount} · ${formatCount(gap)} vs rank 1`
+          : `Rank ${selectedSolutionRank} of ${solutionCount}`,
+      title:
+        'Improvement of the objective against the traffic without regulations. Higher is better.',
+      tone: 'good',
+    });
+
+    const regulatedTvs = new Set<string>();
+    const units = new Set<string>();
+    for (const row of planFlowRows) {
+      if (row.controlVolume) regulatedTvs.add(row.controlVolume.trim());
+      const unit = describeRegulatedVolume(row).unit;
+      if (unit) units.add(unit);
+    }
+    tiles.push({
+      key: 'regulations',
+      label: 'Regulations',
+      value: formatCount(solutionMetrics.flows ?? planFlowRows.length),
+      detail: `${regulatedTvs.size} TVs · ${units.size} ACCs / units`,
+      title: 'Regulated flows in the plan, the traffic volumes they are applied on, and their ACCs or units.',
+    });
+
+    const span = unionBinRanges(planFlowRows.map((row) => row.regulationWindow ?? row.hotspotWindow));
+    const spanLabel = binRangeToClockLabel(span, labelBinMinutes);
+    if (spanLabel) {
+      tiles.push({
+        key: 'period',
+        label: 'Regulated period (UTC)',
+        value: spanLabel,
+        detail: 'First start to last end',
+        title: 'From the start of the earliest regulation to the end of the latest one.',
+      });
+    }
+
+    const flowFlights = solutionMetrics.flights;
+    const totalDelay = solutionMetrics.delayMinutes;
+    tiles.push({
+      key: 'flights',
+      label: 'Flights in flows',
+      value: formatCount(flowFlights),
+      detail:
+        viewMode === 'whole_plan' && delaySummary.flightCount > 0
+          ? `${formatCount(delaySummary.delayedCount)} delayed`
+          : 'Subject to a regulation',
+      title: 'Flights that belong to at least one regulated flow, and how many of them end up delayed.',
+    });
+    tiles.push({
+      key: 'delay',
+      label: 'Total delay',
+      value: totalDelay !== null ? `${formatCount(totalDelay)} min` : '—',
+      detail:
+        totalDelay !== null && flowFlights
+          ? `${Math.round(totalDelay / 60)} h · ${(totalDelay / flowFlights).toFixed(1)} min / flight in flows`
+          : undefined,
+      title: 'Sum of the delays assigned by the whole plan.',
+    });
+
+    if (viewMode !== 'unselected' && delaySummary.delayedCount > 0) {
+      const round = (value: number | null) => (value === null ? '—' : String(Math.round(value)));
+      tiles.push(
+        viewMode === 'whole_plan'
+          ? {
+              key: 'delay-per-flight',
+              label: 'Delay per delayed flight',
+              value: `avg ${round(delaySummary.meanMinutes)} min`,
+              detail: `median ${round(delaySummary.medianMinutes)} · p90 ${round(delaySummary.p90Minutes)} · max ${round(delaySummary.maxMinutes)}`,
+              title: 'Statistics over the flights that receive a delay in the whole plan.',
+            }
+          : {
+              key: 'delay-step',
+              label: `Delay after step ${selectedStepNumber}`,
+              value: `${formatCount(delaySummary.totalMinutes)} min`,
+              detail: `${formatCount(delaySummary.delayedCount)} flights · avg ${round(delaySummary.meanMinutes)} · max ${round(delaySummary.maxMinutes)}`,
+              title: 'Delays accumulated by the plan up to and including the selected step.',
+            },
+      );
+    }
+
+    if (viewMode !== 'unselected' && hotspotTotals) {
+      const scope = viewMode === 'per_episode' ? `Step ${selectedStepNumber} ` : '';
+      const net = hotspotTotals.netBins;
+      tiles.push({
+        key: 'overload-bins',
+        label: `${scope}overload bins`.replace(/^o/, 'O'),
+        value: `${net > 0 ? '+' : net < 0 ? '−' : ''}${formatCount(Math.abs(net))} net`,
+        detail: `${formatCount(hotspotTotals.resolvedBins)} resolved · ${formatCount(hotspotTotals.newBins)} new`,
+        title:
+          'Time bins in which the rolling-hour count of a traffic volume is above capacity. Resolved: over capacity before, not after. New: over capacity only after the delays.',
+        tone: net < 0 ? 'good' : net > 0 ? 'warn' : 'default',
+      });
+      tiles.push({
+        key: 'overload-tvs',
+        label: 'TVs relieved / worsened',
+        value: `${formatCount(hotspotTotals.tvsRelieved)} / ${formatCount(hotspotTotals.tvsWorsened)}`,
+        detail: `${formatCount(hotspotTotals.newSegments)} new hotspot period${hotspotTotals.newSegments === 1 ? '' : 's'}`,
+        title:
+          'Traffic volumes with fewer overload bins after the delays, and those with more. New hotspot periods are stretches of overload that did not exist before.',
+        tone: hotspotTotals.tvsWorsened > hotspotTotals.tvsRelieved ? 'warn' : 'default',
+      });
+    }
+
+    return tiles;
+  }, [
+    selectedSolution,
+    bestSolutions.length,
+    selectedImprovement,
+    bestImprovement,
+    selectedSolutionRank,
+    planFlowRows,
+    solutionMetrics,
+    labelBinMinutes,
+    viewMode,
+    delaySummary,
+    hotspotTotals,
+    selectedStepNumber,
+  ]);
 
   return (
     <div
@@ -2299,8 +2616,8 @@ export default function AgentResultSummaryComponent({
                 </button>
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 shadow-[0_18px_40px_-24px_rgba(15,118,110,0.9)] backdrop-blur-sm">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div>
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
+                  <div className="min-w-0">
                     <div className="flex items-center gap-3">
                       <h2 className="text-lg font-semibold text-white/90">
                         Solution Preview
@@ -2313,144 +2630,75 @@ export default function AgentResultSummaryComponent({
                     </div>
                     <p className="mt-1 text-xs text-white/60">
                       Run {selectedRzRun.run_id}
-                      {lastUpdated ? ` · Updated ${lastUpdated}` : ''}
+                      {selectedRzRun.status ? ` · ${selectedRzRun.status}` : ''}
+                      {selectedRzRun.resource_date ? ` · traffic of ${selectedRzRun.resource_date}` : ''}
+                      {lastUpdated ? ` · updated ${lastUpdated}` : ''}
                     </p>
-                  </div>
-                  <div className="flex flex-wrap gap-3 text-sm">
-                    {solutionMetricItems.map((item) => (
-                      <div
-                        key={item.label}
-                        className="min-w-[96px] px-3 py-2 text-right"
-                      >
-                        <div className="text-[11px] uppercase tracking-wide text-white/45">
-                          {item.label}
-                        </div>
-                        <div className="text-sm font-semibold text-white/90">
-                          {item.value}
-                        </div>
+                    <div className="mt-4">
+                      <div className="text-[11px] uppercase tracking-wide text-white/45">
+                        Solution Rank
                       </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mt-4">
-                  <div className="text-[11px] uppercase tracking-wide text-white/45">
-                    Solution Rank
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {bestSolutions.length === 0 && !bestLoading ? (
-                      <div className="rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-sm text-white/60">
-                        No solutions returned for this run.
-                      </div>
-                    ) : null}
-                    {bestSolutions.map((solution) => {
-                      const isSelected = solution.rank === selectedSolutionRank;
-                      const summary = runSolutionSummaries.find(
-                        (item) => item.rank === solution.rank,
-                      );
-                      const solutionSteps = getSolutionSteps(solution);
-                      const trajectoryLength =
-                        solutionSteps.length > 0
-                          ? solutionSteps.length
-                          : summary?.trajectory_length ?? null;
-                      const trajectoryLabel =
-                        trajectoryLength !== null && trajectoryLength !== undefined
-                          ? formatTrajectoryLength(trajectoryLength)
-                          : null;
-                      return (
-                        <button
-                          key={`solution-rank-${solution.rank}`}
-                          type="button"
-                          onClick={() => startViewTransition(() => setSelectedSolutionRank(solution.rank))}
-                          aria-pressed={isSelected}
-                          className={`min-w-[150px] rounded-xl border px-4 py-3 text-left transition ${isSelected
-                            ? 'border-emerald-400/70 bg-emerald-500/15 shadow-[0_14px_30px_-18px_rgba(16,185,129,0.9)]'
-                            : 'border-white/10 bg-white/5 hover:border-white/20 hover:bg-white/10'
-                            }`}
-                        >
-                          <div className="flex items-center justify-between gap-3">
-                            <span className="text-sm font-semibold text-white/90">
-                              Rank {solution.rank}
-                              {trajectoryLabel ? ` · ${trajectoryLabel}` : ''}
-                            </span>
-                            {summary ? (
-                              <span className="text-xs font-medium text-emerald-300">
-                                {formatImprovement(summary.total_improvement)}
-                              </span>
-                            ) : null}
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {bestSolutions.length === 0 && !bestLoading ? (
+                          <div className="rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-sm text-white/60">
+                            No solutions returned for this run.
                           </div>
-                        </button>
-                      );
-                    })}
+                        ) : null}
+                        {bestSolutions.map((solution) => {
+                          const isSelected = solution.rank === selectedSolutionRank;
+                          const summary = runSolutionSummaries.find(
+                            (item) => item.rank === solution.rank,
+                          );
+                          const solutionSteps = getSolutionSteps(solution);
+                          const trajectoryLength =
+                            solutionSteps.length > 0
+                              ? solutionSteps.length
+                              : summary?.trajectory_length ?? null;
+                          const trajectoryLabel =
+                            trajectoryLength !== null && trajectoryLength !== undefined
+                              ? formatTrajectoryLength(trajectoryLength)
+                              : null;
+                          return (
+                            <button
+                              key={`solution-rank-${solution.rank}`}
+                              type="button"
+                              onClick={() => startViewTransition(() => setSelectedSolutionRank(solution.rank))}
+                              aria-pressed={isSelected}
+                              className={`min-w-[150px] rounded-xl border px-4 py-3 text-left transition ${isSelected
+                                ? 'border-emerald-400/70 bg-emerald-500/15 shadow-[0_14px_30px_-18px_rgba(16,185,129,0.9)]'
+                                : 'border-white/10 bg-white/5 hover:border-white/20 hover:bg-white/10'
+                                }`}
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="text-sm font-semibold text-white/90">
+                                  Rank {solution.rank}
+                                  {trajectoryLabel ? ` · ${trajectoryLabel}` : ''}
+                                </span>
+                                {summary ? (
+                                  <span className="text-xs font-medium text-emerald-300">
+                                    {formatImprovement(summary.total_improvement)}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
+                  <AgentRewardHistoryCard history={selectedRzRun.metadata?.historical_best} />
                 </div>
 
-                {historicalRewardData.length > 0 && (
-                  <div className="mt-5 rounded-2xl border border-emerald-400/15 bg-gradient-to-br from-emerald-500/[0.08] via-black/25 to-slate-950/40 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-sm font-semibold text-white/90">
-                          Historical Reward
-                        </h3>
-                        <p className="mt-1 text-xs text-white/55">
-                          Best total improvement over the lifetime of this run
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-right">
-                        <div className="text-[10px] uppercase tracking-wide text-emerald-100/60">
-                          Latest best
-                        </div>
-                        <div className="mt-0.5 text-sm font-semibold text-emerald-300">
-                          {formatImprovement(latestHistoricalReward)}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mt-3 h-44 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart
-                          data={historicalRewardData}
-                          margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-                        >
-                          <defs>
-                            <linearGradient id="historicalRewardStroke" x1="0" y1="0" x2="1" y2="0">
-                              <stop offset="0%" stopColor="rgba(56, 189, 248, 0.85)" />
-                              <stop offset="100%" stopColor="rgba(52, 211, 153, 1)" />
-                            </linearGradient>
-                          </defs>
-                          <XAxis
-                            dataKey="time"
-                            tickLine={false}
-                            axisLine={false}
-                            tickMargin={10}
-                            minTickGap={28}
-                            tick={{ fill: 'rgba(255,255,255,0.45)', fontSize: 11 }}
-                          />
-                          <YAxis
-                            width={48}
-                            domain={['auto', 'auto']}
-                            tickLine={false}
-                            axisLine={false}
-                            tick={{ fill: 'rgba(255,255,255,0.45)', fontSize: 11 }}
-                          />
-                          <Tooltip content={historicalTooltip} />
-                          <Line
-                            type="monotone"
-                            dataKey="value"
-                            stroke="url(#historicalRewardStroke)"
-                            strokeWidth={2.5}
-                            dot={false}
-                            activeDot={{
-                              r: 4,
-                              fill: 'rgb(52, 211, 153)',
-                              stroke: 'rgba(15, 23, 42, 0.9)',
-                              strokeWidth: 2,
-                            }}
-                          />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                )}
+                <AgentPlanKpiStrip
+                  className="mt-4"
+                  tiles={kpiTiles}
+                  delayBuckets={viewMode !== 'unselected' ? delaySummary.buckets : null}
+                  delayScopeLabel={
+                    viewMode === 'per_episode'
+                      ? `Delay per flight after step ${selectedStepNumber}`
+                      : 'Delay per delayed flight'
+                  }
+                />
 
                 <div className="mt-5">
                   {viewMode === 'unselected' ? (
@@ -2496,7 +2744,7 @@ export default function AgentResultSummaryComponent({
                       </button>
                     </div>
                   ) : viewMode === 'per_episode' ? (
-                    <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(240px,1fr)]">
+                    <div className="grid gap-4 lg:grid-cols-2">
                       <div className="relative min-h-[280px] rounded-2xl border border-white/10 bg-black/30">
                         <div className="absolute inset-0 flex flex-col px-4 py-4">
                         <div className="flex shrink-0 items-center justify-between">
@@ -2530,6 +2778,7 @@ export default function AgentResultSummaryComponent({
                               const aggregate = stepAggregates.get(stepNumber);
                               const flows = flowDefinitionsByStep.get(stepNumber) ?? [];
                               const flightCount = aggregate?.flightCount ?? null;
+                              const stepReward = selectedSolution?.stage_deltas?.[index];
                               return (
                                 <button
                                   key={`solution-step-${stepNumber}`}
@@ -2550,6 +2799,14 @@ export default function AgentResultSummaryComponent({
                                     >
                                       Step {stepNumber}
                                     </span>
+                                    {typeof stepReward === 'number' && Number.isFinite(stepReward) && (
+                                      <span
+                                        className="mr-auto rounded-md bg-emerald-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200"
+                                        title="Objective gain contributed by this step"
+                                      >
+                                        {formatImprovement(stepReward)}
+                                      </span>
+                                    )}
                                     {flightCount !== null && (
                                       <span className="text-[11px] text-white/55">
                                         <span className="font-semibold text-white/85">
@@ -2565,7 +2822,15 @@ export default function AgentResultSummaryComponent({
                                   ).map((flow, flowIndex) => {
                                     const primaryLabel =
                                       flow?.controlVolume || controlVolume;
-                                    const primaryWindow = flow?.timeWindow || timeWindow;
+                                    const primaryWindow =
+                                      (flow
+                                        ? binRangeToClockLabel(
+                                            flow.regulationWindow ?? flow.hotspotWindow,
+                                            labelBinMinutes,
+                                          )
+                                        : null) ||
+                                      flow?.timeWindow ||
+                                      timeWindow;
                                     const definingVolumes =
                                       flow?.metadata?.definingVolumes ?? [];
                                     return (
@@ -2581,7 +2846,10 @@ export default function AgentResultSummaryComponent({
                                             {primaryLabel}
                                           </span>
                                           {primaryWindow ? (
-                                            <span className="shrink-0 font-mono text-[11px] text-white/55">
+                                            <span
+                                              className="shrink-0 font-mono text-[11px] text-white/55"
+                                              title="Regulation window (UTC)"
+                                            >
                                               {primaryWindow}
                                             </span>
                                           ) : null}
@@ -2605,10 +2873,10 @@ export default function AgentResultSummaryComponent({
                         </div>
                         </div>
                       </div>
-                      {flightPathsCard}
+                      {spatialMapCard}
                     </div>
                   ) : (
-                    flightPathsCard
+                    spatialMapCard
                   )}
                 </div>
               </div>
@@ -2616,100 +2884,15 @@ export default function AgentResultSummaryComponent({
               {viewMode !== 'unselected' && (
                 <>
                   {viewMode === 'whole_plan' && (
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 shadow-[0_16px_36px_-24px_rgba(56,189,248,0.75)] backdrop-blur-sm">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-base font-semibold text-white/90">
-                          Regulation Flow Definitions
-                        </h3>
-                        <p className="text-xs text-white/60">
-                          Defining volumes grouped by regulation step
-                        </p>
-                      </div>
-                      <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/60">
-                        {flowDefinitionRows.length} flow
-                        {flowDefinitionRows.length === 1 ? '' : 's'}
-                      </span>
-                    </div>
-
-                    <div className="mt-4">
-                      {detailsLoading && flowDefinitionRows.length === 0 ? (
-                        <div className="flex min-h-[96px] items-center justify-center rounded-xl border border-white/10 bg-black/25">
-                          <ShimmeringText
-                            text="Loading flow definitions…"
-                            className="text-sm text-white/60 font-normal"
-                          />
-                        </div>
-                      ) : detailsError && flowDefinitionRows.length === 0 ? (
-                        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-                          {detailsError}
-                        </div>
-                      ) : flowDefinitionRows.length > 0 ? (
-                        <div className="space-y-3">
-                          {flowDefinitionRows.map((row, index) => {
-                            const hasVpfDefinition = Boolean(row.metadata?.definingVolumes?.length);
-                            return (
-                              <div
-                                key={`${row.key}-${index}`}
-                                className="rounded-xl border border-white/10 bg-black/25 px-4 py-3"
-                              >
-                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                  <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      {row.stepNumber !== null ? (
-                                        <span className="rounded-md bg-sky-400/15 px-2 py-1 text-[11px] font-semibold text-sky-100">
-                                          Step {row.stepNumber}
-                                        </span>
-                                      ) : null}
-                                      {row.flowId ? (
-                                        <span className="rounded-md bg-white/10 px-2 py-1 text-[11px] font-semibold text-white/70">
-                                          Flow #{row.flowId}
-                                        </span>
-                                      ) : null}
-                                      {row.metadata?.definitionSize ? (
-                                        <span className="rounded-md bg-emerald-400/15 px-2 py-1 text-[11px] font-semibold text-emerald-100">
-                                          VPF-{row.metadata.definitionSize}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                    <div className="mt-2 truncate text-sm font-semibold text-white/90">
-                                      {row.controlVolume || 'Unknown TV'}
-                                      {row.timeWindow ? ` · ${row.timeWindow}` : ''}
-                                    </div>
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                                    {row.flightCount !== null ? (
-                                      <span className="rounded-lg bg-white/10 px-3 py-1 font-semibold text-white/70">
-                                        {formatCount(row.flightCount)} flight
-                                        {row.flightCount === 1 ? '' : 's'}
-                                      </span>
-                                    ) : null}
-                                    {(row.baselineRate !== null && row.baselineRate !== undefined) ||
-                                      (row.allowedRate !== null && row.allowedRate !== undefined) ? (
-                                      <span className="rounded-lg bg-emerald-400/15 px-3 py-1 font-semibold text-emerald-200">
-                                        {formatRate(row.baselineRate)} → {formatRate(row.allowedRate)}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                </div>
-                                {hasVpfDefinition ? (
-                                  <VpfDefiningVolumes metadata={row.metadata} className="px-0 pt-3" />
-                                ) : (
-                                  <div className="mt-3 rounded-lg border border-dashed border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-white/50">
-                                    VPF defining volumes are unavailable for this flow.
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div className="rounded-xl border border-dashed border-white/15 bg-black/25 px-4 py-5 text-sm text-white/60">
-                          No regulation flow definitions are available for this plan.
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                    <AgentFlowDefinitionStrip
+                      rows={flowCards}
+                      binMinutes={labelBinMinutes}
+                      delayByFlight={delayByFlight.size > 0 ? delayByFlight : null}
+                      selectedKey={selectedFlowKey}
+                      onSelect={setSelectedFlowKey}
+                      loading={detailsLoading}
+                      error={detailsError}
+                    />
                   )}
 
                   <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 shadow-[0_18px_40px_-24px_rgba(14,116,144,0.8)] backdrop-blur-sm">
@@ -2721,7 +2904,7 @@ export default function AgentResultSummaryComponent({
                         <p className="text-xs text-white/60">
                           {viewMode === 'per_episode'
                             ? selectedStep
-                              ? `${getStepControlVolume(selectedStep) || 'Unknown CV'} · ${getStepTimeWindow(selectedStep) || 'Time window TBD'} · Step ${selectedStepNumber}`
+                              ? `${selectedStepSummary ?? `${getStepControlVolume(selectedStep) || 'Unknown CV'} · ${getStepTimeWindow(selectedStep) || 'Time window TBD'}`} · Step ${selectedStepNumber}`
                               : 'Select a step to view traffic volume impacts'
                             : 'Whole plan occupancy changes'}
                         </p>
@@ -3027,14 +3210,30 @@ export default function AgentResultSummaryComponent({
                   <p className="text-xs text-white/55">
                     {viewMode === 'per_episode'
                       ? selectedStep
-                        ? `${getStepControlVolume(selectedStep) || 'Unknown CV'} · ${getStepTimeWindow(selectedStep) || 'Time window TBD'}`
+                        ? selectedStepSummary ??
+                          `${getStepControlVolume(selectedStep) || 'Unknown CV'} · ${getStepTimeWindow(selectedStep) || 'Time window TBD'}`
                         : 'Select a step to view impacted flights'
-                      : 'All flights with assigned delays across the plan'}
+                      : selectedFlowRow
+                        ? `Delayed flights of ${selectedFlowRow.stepNumber !== null ? `step ${selectedFlowRow.stepNumber} · ` : ''}${selectedFlowRow.controlVolume || 'the focused flow'}`
+                        : 'All flights with assigned delays across the plan'}
                   </p>
+                  {viewMode === 'whole_plan' && selectedFlowRow && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFlowKey(null)}
+                      className="mt-1 text-[11px] text-sky-300/90 underline-offset-2 hover:underline"
+                    >
+                      Show all flights of the plan
+                    </button>
+                  )}
                 </div>
                 <div className="flex items-start gap-2">
                   <div className="text-right text-[11px] uppercase tracking-wide text-white/45">
-                    <div>{flightRows.length} flights</div>
+                    <div>
+                      {listedFlightRows.length !== flightRows.length
+                        ? `${listedFlightRows.length} of ${flightRows.length} flights`
+                        : `${flightRows.length} flights`}
+                    </div>
                     <div>
                       {selectedFlightIds.length} selected
                     </div>
@@ -3049,6 +3248,33 @@ export default function AgentResultSummaryComponent({
                     <ChevronLeft className="h-4 w-4" strokeWidth={2} />
                   </button>
                 </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Select
+                  size="sm"
+                  value={flightSortMode}
+                  aria-label="Sort flights"
+                  onChange={(e) => setFlightSortMode(e.currentTarget.value as FlightSortMode)}
+                >
+                  <option value="delay">Sort: delay</option>
+                  <option value="callsign">Sort: callsign</option>
+                  <option value="origin">Sort: origin</option>
+                  <option value="destination">Sort: destination</option>
+                </Select>
+                {flowGroups.length === 0 && (
+                  <Select
+                    size="sm"
+                    value={flightGroupMode}
+                    aria-label="Group flights"
+                    onChange={(e) => setFlightGroupMode(e.currentTarget.value as FlightGroupMode)}
+                  >
+                    <option value="none">No grouping</option>
+                    <option value="regulation">Group: regulation</option>
+                    <option value="origin">Group: origin</option>
+                    <option value="destination">Group: destination</option>
+                    <option value="delay_class">Group: delay class</option>
+                  </Select>
+                )}
               </div>
             </div>
 
@@ -3074,7 +3300,14 @@ export default function AgentResultSummaryComponent({
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.08] px-3 py-2 backdrop-blur-sm">
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-semibold text-white/90 truncate">
-                            {group.label}
+                            {(() => {
+                              const match = selectedStepFlows.find(
+                                (row) => row.flowId !== undefined && row.flowId === group.flowId,
+                              );
+                              const clock = match ? flowClockLabel(match) : null;
+                              if (!match || !clock) return group.label;
+                              return `${match.controlVolume || group.controlVolume || 'Flow'} · ${clock} · #${group.flowId}`;
+                            })()}
                           </div>
                           <div className="text-[11px] uppercase tracking-wide text-white/45">
                             {group.rows.length} flight{group.rows.length === 1 ? '' : 's'}
@@ -3107,7 +3340,7 @@ export default function AgentResultSummaryComponent({
                               </tr>
                             </thead>
                             <tbody>
-                              {group.rows.map((row, idx) => {
+                              {sortFlightRows(group.rows, flightSortMode).map((row, idx) => {
                                 const isSelected = selectedFlightIds.includes(row.flightId);
                                 const showCheck = isSelected || row.targeted;
                                 return (
@@ -3134,48 +3367,73 @@ export default function AgentResultSummaryComponent({
                   ))}
                 </div>
               ) : flightRows.length > 0 ? (
-                <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/5 shadow-[0_12px_30px_-20px_rgba(8,145,178,0.6)]">
-                  <table className="w-full table-fixed text-xs text-white/80">
-                    <thead>
-                      <tr className="bg-white/10 text-[11px] uppercase tracking-wide text-white/55">
-                        <th className="w-10 px-3 py-2 text-center">✓</th>
-                        <th className="w-24 px-3 py-2 text-left">Callsign</th>
-                        <th className="w-16 px-3 py-2 text-left">Origin</th>
-                        <th className="w-16 px-3 py-2 text-left">Dest</th>
-                        <th className="px-3 py-2 text-right">Delay (min)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {flightRows.map((row, index) => {
-                        const isSelected = selectedFlightIds.includes(row.flightId);
-                        const showCheck = isSelected || row.targeted;
-                        return (
-                          <tr
-                            key={row.flightId}
-                            onClick={() => handleFlightRowClick(row.flightId)}
-                            className={`cursor-pointer border-t border-white/10 text-sm transition ${showCheck
-                              ? 'bg-emerald-500/15 hover:bg-emerald-500/20'
-                              : index % 2 === 0
-                                ? 'bg-white/5 hover:bg-white/10'
-                                : 'bg-white/10 hover:bg-white/15'
-                              }`}
-                          >
-                            <td className="px-3 py-2 text-center text-sm font-semibold text-white/90">
-                              {showCheck ? '✓' : ''}
-                            </td>
-                            <td className="px-3 py-2 font-mono text-sm text-white">
-                              {row.callsign}
-                            </td>
-                            <td className="px-3 py-2 text-sm">{row.origin}</td>
-                            <td className="px-3 py-2 text-sm">{row.destination}</td>
-                            <td className="px-3 py-2 text-right font-mono text-sm">
-                              {formatMinutes(row.delayMinutes)}
-                            </td>
+                <div className="space-y-3">
+                  {flightGroupMode === 'regulation' && (
+                    <p className="text-[11px] text-white/45">
+                      A flight held by several regulations is listed under each of them. Delays are the
+                      final delays of the plan.
+                    </p>
+                  )}
+                  {flightGroups.map((group) => (
+                    <div
+                      key={group.key}
+                      className="overflow-hidden rounded-2xl border border-white/10 bg-white/5 shadow-[0_12px_30px_-20px_rgba(8,145,178,0.6)]"
+                    >
+                      {flightGroupMode !== 'none' && (
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 border-b border-white/10 bg-white/[0.06] px-3 py-2">
+                          <span className="min-w-0 text-xs font-semibold text-white/85">
+                            {group.label}
+                          </span>
+                          <span className="text-[11px] text-white/50">
+                            {group.rows.length} flight{group.rows.length === 1 ? '' : 's'} ·{' '}
+                            {formatCount(group.totalDelayMinutes)} min · max{' '}
+                            {formatMinutes(group.maxDelayMinutes)}
+                          </span>
+                        </div>
+                      )}
+                      <table className="w-full table-fixed text-xs text-white/80">
+                        <thead>
+                          <tr className="bg-white/10 text-[11px] uppercase tracking-wide text-white/55">
+                            <th className="w-10 px-3 py-2 text-center">✓</th>
+                            <th className="w-24 px-3 py-2 text-left">Callsign</th>
+                            <th className="w-16 px-3 py-2 text-left">Origin</th>
+                            <th className="w-16 px-3 py-2 text-left">Dest</th>
+                            <th className="px-3 py-2 text-right">Delay (min)</th>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                        </thead>
+                        <tbody>
+                          {group.rows.map((row, index) => {
+                            const isSelected = selectedFlightIds.includes(row.flightId);
+                            const showCheck = isSelected || row.targeted;
+                            return (
+                              <tr
+                                key={row.flightId}
+                                onClick={() => handleFlightRowClick(row.flightId)}
+                                className={`cursor-pointer border-t border-white/10 text-sm transition ${showCheck
+                                  ? 'bg-emerald-500/15 hover:bg-emerald-500/20'
+                                  : index % 2 === 0
+                                    ? 'bg-white/5 hover:bg-white/10'
+                                    : 'bg-white/10 hover:bg-white/15'
+                                  }`}
+                              >
+                                <td className="px-3 py-2 text-center text-sm font-semibold text-white/90">
+                                  {showCheck ? '✓' : ''}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-sm text-white">
+                                  {row.callsign}
+                                </td>
+                                <td className="px-3 py-2 text-sm">{row.origin}</td>
+                                <td className="px-3 py-2 text-sm">{row.destination}</td>
+                                <td className="px-3 py-2 text-right font-mono text-sm">
+                                  {formatMinutes(row.delayMinutes)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-5 text-sm text-white/60">
