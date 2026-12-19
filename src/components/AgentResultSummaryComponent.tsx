@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import Select from "@/components/Select";
 import FlightListStatistics from '@/components/FlightListStatistics';
 import AgentGaResultSummaryPanel from '@/components/AgentGaResultSummaryPanel';
+import AgentMilpResultSummaryPanel from '@/components/AgentMilpResultSummaryPanel';
 import AgentSaResultSummaryPanel from '@/components/AgentSaResultSummaryPanel';
 import AgentFlowDefinitionStrip, {
   type FlowDefinitionCardData,
@@ -2576,6 +2577,13 @@ export default function AgentResultSummaryComponent({
         </section>
       ) : selectedRun.ref.methodology === 'sa' ? (
         <AgentSaResultSummaryPanel
+          run={selectedRun.ref}
+          flightsPaneOpen={isFlightsPaneOpen}
+          onFlightsPaneOpenChange={setIsFlightsPaneOpen}
+        />
+      ) : selectedRun.ref.methodology === 'milp' ? (
+        <AgentMilpResultSummaryPanel
+          key={selectedRun.ref.runKey}
           run={selectedRun.ref}
           flightsPaneOpen={isFlightsPaneOpen}
           onFlightsPaneOpenChange={setIsFlightsPaneOpen}

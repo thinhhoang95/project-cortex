@@ -9,6 +9,7 @@ import {
   type AgentSolListRun,
   normalizeAgentRunMethodology,
   toAgentRunRef,
+  trafficLabel,
 } from '@/lib/agentRuns';
 
 interface AgentSolListResponse {
@@ -74,6 +75,11 @@ const METHODOLOGY_META: Record<
     label: 'GA',
     badge: 'border border-amber-400/35 bg-amber-500/10 text-amber-100',
     subtitle: 'NSGA-II optimization',
+  },
+  milp: {
+    label: 'MILP',
+    badge: 'border border-lime-400/35 bg-lime-500/10 text-lime-100',
+    subtitle: 'Ground-delay MILP',
   },
 };
 
@@ -206,9 +212,9 @@ export default function AgentRunResultsList({
                     className="group w-full rounded-[20px] bg-white/[0.03] border border-white/10 px-5 py-4 text-left transition-all duration-200 hover:bg-white/[0.06] hover:border-white/20 hover:shadow-[0_0_20px_-5px_rgba(255,255,255,0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
                     aria-label={`Show summary for ${methodologyMeta?.label ?? 'agent'} run ${run.run_id}`}
                   >
-                    <div className="flex flex-wrap items-stretch justify-between gap-4">
-                      <div className="flex flex-col gap-3">
-                        <div>
+                    <div className="flex items-stretch justify-between gap-4">
+                      <div className="flex min-w-0 flex-col items-start gap-3">
+                        <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-[10px] uppercase text-white/50">
                               Run Id
@@ -220,8 +226,16 @@ export default function AgentRunResultsList({
                                 {methodologyMeta.label}
                               </span>
                             ) : null}
+                            {trafficLabel(run.traffic) ? (
+                              <span
+                                className="inline-flex items-center rounded-full border border-white/20 bg-white/5 px-2.5 py-0.5 text-[10px] font-semibold text-white/75"
+                                title="Solved on other traffic than the one shown in the app"
+                              >
+                                {trafficLabel(run.traffic)}
+                              </span>
+                            ) : null}
                           </div>
-                          <p className="mt-2 text-lg font-semibold leading-6 text-white group-hover:text-purple-100 transition-colors">
+                          <p className="mt-2 break-words text-base font-semibold leading-5 text-white group-hover:text-purple-100 transition-colors">
                             {run.run_id.toUpperCase()}
                           </p>
                           <p className="mt-1 text-xs text-white/50">
@@ -240,7 +254,7 @@ export default function AgentRunResultsList({
                           </span>
                         </span>
                       </div>
-                      <div className="flex flex-col justify-center gap-2 text-right">
+                      <div className="flex shrink-0 flex-col justify-center gap-2 text-right">
                         <span className="text-[10px] uppercase text-white/50">
                           Best Total Δ
                         </span>

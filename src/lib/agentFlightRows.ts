@@ -1,6 +1,8 @@
 // Sorting and grouping of the flights list in the Agent Solutions dialog.
 
 import { DELAY_BUCKETS, delayBucketIndex } from "@/lib/agentPlanStats";
+import type { SaBestSolution } from "@/lib/agentSaTypes";
+import type { Trajectory } from "@/lib/models";
 
 export interface AgentFlightRow {
   flightId: string;
@@ -114,4 +116,39 @@ export function groupFlightRows<Row extends AgentFlightRow>(
   });
 
   return groups.map(({ order: _order, ...group }) => group);
+}
+
+function pickString(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  }
+  return null;
+}
+
+/**
+ * Rows of a plan that assigns delays to flights directly (SA, GA, MILP). Names and airports come
+ * from the report first, so that flights outside the loaded traffic sample have them too.
+ */
+export function buildPlanFlightRows(
+  solution: SaBestSolution | null | undefined,
+  flightsById: Map<string, Trajectory>,
+): AgentFlightRow[] {
+  const metadata = solution?.flight_metadata_by_flight;
+  const rows: AgentFlightRow[] = [];
+  for (const [rawId, rawDelay] of Object.entries(solution?.delays_by_flight ?? {})) {
+    const flightId = rawId.trim();
+    const delayMinutes = Number(rawDelay);
+    if (!flightId || !Number.isFinite(delayMinutes)) continue;
+    const sim = flightsById.get(flightId);
+    const known = metadata?.[flightId];
+    rows.push({
+      flightId,
+      callsign: pickString(known?.callsign, sim?.callSign, flightId) ?? flightId,
+      origin: pickString(known?.origin, sim?.origin) ?? "—",
+      destination: pickString(known?.destination, sim?.destination) ?? "—",
+      delayMinutes,
+      targeted: false,
+    });
+  }
+  return sortFlightRows(rows, "delay");
 }

@@ -11,6 +11,7 @@ import {
   summarizeHotspotChanges,
   summarizeRewardHistory,
   unionBinRanges,
+  thinSeries,
 } from "./agentPlanStats";
 
 describe("delay summaries", () => {
@@ -140,5 +141,18 @@ describe("summarizeRewardHistory", () => {
   it("returns null for an empty history", () => {
     expect(summarizeRewardHistory([])).toBeNull();
     expect(summarizeRewardHistory([{ ts_iso: "bad", best_total_improvement: 1 }])).toBeNull();
+  });
+});
+
+describe("thinSeries", () => {
+  it("keeps the ends and every extreme of a long series", () => {
+    const values = Array.from({ length: 50000 }, (_, i) => (i === 12345 ? 900 : i === 40001 ? -900 : i % 7));
+    const points = values.map((value, index) => ({ index, value }));
+    const thin = thinSeries(points, (point) => point.value);
+    expect(thin.length).toBeLessThanOrEqual(2001);
+    expect(thin[0].index).toBe(0);
+    expect(thin[thin.length - 1].index).toBe(49999);
+    expect(thin.map((point) => point.index)).toEqual(expect.arrayContaining([12345, 40001]));
+    expect(thinSeries(points.slice(0, 2000), (point) => point.value)).toHaveLength(2000);
   });
 });

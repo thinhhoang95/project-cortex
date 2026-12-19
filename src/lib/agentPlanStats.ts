@@ -270,3 +270,29 @@ export function summarizeRewardHistory(
     lastGain,
   };
 }
+
+/**
+ * At most about `limit` points of a long series for a line chart. Each stretch keeps its first, lowest
+ * and highest point, so the drawn line looks the same; a solver can report tens of thousands.
+ */
+export function thinSeries<Point>(
+  points: Point[],
+  value: (point: Point) => number | null,
+  limit = 2000,
+): Point[] {
+  if (points.length <= limit) return points;
+  const size = Math.ceil(points.length / (limit / 3));
+  const kept = new Set<number>([points.length - 1]);
+  for (let start = 0; start < points.length; start += size) {
+    let low = start;
+    let high = start;
+    for (let i = start; i < Math.min(start + size, points.length); i += 1) {
+      const current = value(points[i]);
+      if (current === null) continue;
+      if (current < (value(points[low]) ?? Infinity)) low = i;
+      if (current > (value(points[high]) ?? -Infinity)) high = i;
+    }
+    kept.add(start).add(low).add(high);
+  }
+  return [...kept].sort((a, b) => a - b).map((index) => points[index]);
+}

@@ -1,4 +1,4 @@
-export type AgentRunMethodology = "rz" | "sa" | "ga";
+export type AgentRunMethodology = "rz" | "sa" | "ga" | "milp";
 
 export interface AgentRunRef {
   runId: string;
@@ -11,6 +11,16 @@ export interface AgentSolListRun {
   methodology: AgentRunMethodology | string;
   best_total_improvement: number | null;
   status: "completed" | "ongoing" | string;
+  case?: string | null;
+  /** Traffic file the run was solved on: "standard", "rnest" or "custom". */
+  traffic?: string | null;
+}
+
+/** Label of a run on other traffic than the one the app shows; null for the standard traffic. */
+export function trafficLabel(traffic: string | null | undefined): string | null {
+  const value = traffic?.trim().toLowerCase();
+  if (!value || value === "standard") return null;
+  return value === "rnest" ? "RNEST traffic" : "Custom traffic";
 }
 
 export function normalizeAgentRunMethodology(
@@ -18,7 +28,7 @@ export function normalizeAgentRunMethodology(
 ): AgentRunMethodology | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim().toLowerCase();
-  if (normalized === "rz" || normalized === "sa" || normalized === "ga") {
+  if (normalized === "rz" || normalized === "sa" || normalized === "ga" || normalized === "milp") {
     return normalized;
   }
   return null;

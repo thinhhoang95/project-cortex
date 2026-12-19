@@ -3,11 +3,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   type ReactNode,
-  useCallback,
-  useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 import {
@@ -19,25 +16,22 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import OccupancyPrePostPanel, {
-  type OccupancyPrePostSortMode,
-} from '@/components/OccupancyPrePostPanel';
-import Select from "@/components/Select";
+import AgentPlanOccupancyCard from '@/components/AgentPlanOccupancyCard';
 import OdDelayAttributionPanel from '@/components/OdDelayAttributionPanel';
 import PerAccDelayAttributionPanel from '@/components/PerAccDelayAttributionPanel';
 import ShimmeringText from '@/components/ShimmeringText';
-import TimeScaleControl from '@/components/TimeScaleControl';
 import TrafficVolumeReliefMap from '@/components/TrafficVolumeReliefMap';
 import { useSimStore } from '@/components/useSimStore';
 import { authFetch } from '@/lib/auth';
 import type {
   SaObjectiveHistorySeries,
   SaPosthocAnalysisResponse,
-  SaPosthocOccupancyPrePost,
   SaPosthocOccupancyResponse,
   SaTvReliefWindow,
 } from '@/lib/agentSaTypes';
 import { toSaPerAccAttrib } from '@/lib/agentSaTypes';
+import { buildPlanFlightRows } from '@/lib/agentFlightRows';
+import { thinSeries } from '@/lib/agentPlanStats';
 import type { AgentRunRef } from '@/lib/agentRuns';
 import type { Trajectory } from '@/lib/models';
 
@@ -85,58 +79,6 @@ function formatMinutes(value: number | null | undefined): string {
   return rounded.toString();
 }
 
-function pickString(values: unknown[]): string | null {
-  for (const value of values) {
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value.trim();
-    }
-  }
-  return null;
-}
-
-function minutesToHHmm(totalMinutes: number): string {
-  const clamped = Math.max(0, Math.min(24 * 60 - 1, Math.floor(totalMinutes)));
-  const hours = Math.floor(clamped / 60);
-  const minutes = clamped % 60;
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-}
-
-function parseRangeLabel(
-  labels: string[] | undefined,
-): { from: string; to: string } | null {
-  if (!Array.isArray(labels) || labels.length === 0) return null;
-  const first = labels[0]?.split('-')?.[0]?.trim();
-  const lastParts = labels[labels.length - 1]?.split('-').map((part) => part.trim());
-  const last = lastParts?.[lastParts.length - 1];
-  if (!first || !last) return null;
-  return {
-    from: first.slice(0, 5),
-    to: last.slice(0, 5) === '24:00' ? '23:59' : last.slice(0, 5),
-  };
-}
-
-function deriveOccupancyViewRange(
-  prePost: SaPosthocOccupancyPrePost | null | undefined,
-): { from: string; to: string } {
-  const labels = prePost?.timebins?.labels;
-  const fromLabels = parseRangeLabel(labels);
-  if (fromLabels) return fromLabels;
-
-  const binMinutes = Number(prePost?.time_bin_minutes) || 15;
-  const numBins = Number(prePost?.num_bins);
-  if (Number.isFinite(numBins) && numBins > 0) {
-    return {
-      from: '00:00',
-      to: minutesToHHmm(numBins * binMinutes - 1),
-    };
-  }
-
-  return {
-    from: '00:00',
-    to: '23:59',
-  };
-}
-
 function buildObjectiveChartData(
   analysis: SaPosthocAnalysisResponse | null,
 ): Array<{
@@ -155,95 +97,13 @@ function buildObjectiveChartData(
     ? history.delay_component_delta
     : [];
 
-  return iterations.map((iteration, index) => ({
+  const points = iterations.map((iteration, index) => ({
     iteration: Number(iteration),
     total: toFiniteNumber(totals[index]),
     capacity: toFiniteNumber(capacities[index]),
     delay: toFiniteNumber(delays[index]),
   }));
-}
-
-interface SaFlightRowData {
-  flightId: string;
-  callsign: string;
-  origin: string;
-  destination: string;
-  delayMinutes: number;
-}
-
-function buildSaFlightRows(
-  analysis: SaPosthocAnalysisResponse | null,
-  flightsById: Map<string, Trajectory>,
-): SaFlightRowData[] {
-  const delays = analysis?.best_solution?.delays_by_flight;
-  if (!delays || typeof delays !== 'object') return [];
-
-  const bestSolution = analysis?.best_solution as Record<string, unknown> | undefined;
-  const flightMetadataByFlightRaw =
-    bestSolution?.flight_metadata_by_flight ??
-    bestSolution?.flight_metadata ??
-    bestSolution?.metadata_by_flight;
-  const flightMetadataByFlight =
-    flightMetadataByFlightRaw &&
-    typeof flightMetadataByFlightRaw === 'object' &&
-    !Array.isArray(flightMetadataByFlightRaw)
-      ? (flightMetadataByFlightRaw as Record<string, unknown>)
-      : undefined;
-
-  const rows: SaFlightRowData[] = [];
-  for (const [flightIdRaw, delayRaw] of Object.entries(delays)) {
-    const flightId = String(flightIdRaw).trim();
-    if (!flightId) continue;
-
-    const delayMinutes = toFiniteNumber(delayRaw);
-    if (delayMinutes === null) continue;
-
-    const sim = flightsById.get(flightId);
-    const flightMetadataRaw = flightMetadataByFlight?.[flightId];
-    const flightMetadata =
-      flightMetadataRaw &&
-      typeof flightMetadataRaw === 'object' &&
-      !Array.isArray(flightMetadataRaw)
-        ? (flightMetadataRaw as Record<string, unknown>)
-        : undefined;
-
-    rows.push({
-      flightId,
-      callsign:
-        pickString([
-          flightMetadata?.callsign,
-          flightMetadata?.call_sign,
-          sim?.callSign,
-          sim?.flightId,
-          flightId,
-        ]) ?? flightId,
-      origin: pickString([flightMetadata?.origin, flightMetadata?.origin_aerodrome, sim?.origin]) ?? '—',
-      destination:
-        pickString([
-          flightMetadata?.destination,
-          flightMetadata?.destination_aerodrome,
-          sim?.destination,
-        ]) ?? '—',
-      delayMinutes,
-    });
-  }
-
-  rows.sort((a, b) => {
-    if (Math.abs(b.delayMinutes - a.delayMinutes) > 0.001) {
-      return b.delayMinutes - a.delayMinutes;
-    }
-    const callsignOrder = a.callsign.localeCompare(b.callsign, undefined, {
-      numeric: true,
-      sensitivity: 'base',
-    });
-    if (callsignOrder !== 0) return callsignOrder;
-    return a.flightId.localeCompare(b.flightId, undefined, {
-      numeric: true,
-      sensitivity: 'base',
-    });
-  });
-
-  return rows;
+  return thinSeries(points, (point) => point.total);
 }
 
 function objectiveTooltip({
@@ -287,7 +147,6 @@ export default function AgentSaResultSummaryPanel({
   run,
 }: AgentSaResultSummaryPanelProps) {
   const isGa = mode === 'ga';
-  const commitTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [selectedSeries, setSelectedSeries] = useState<SaObjectiveHistorySeries>('best');
   const [objectiveView, setObjectiveView] = useState<ObjectiveViewMode>('total');
   const [analysisData, setAnalysisData] = useState<SaPosthocAnalysisResponse | null>(null);
@@ -297,13 +156,7 @@ export default function AgentSaResultSummaryPanel({
   const [occupancyLoading, setOccupancyLoading] = useState<boolean>(true);
   const [occupancyError, setOccupancyError] = useState<string | null>(null);
   const [selectedWindowLabel, setSelectedWindowLabel] = useState<string | null>(null);
-  const [viewFrom, setViewFrom] = useState<string>('00:00');
-  const [viewTo, setViewTo] = useState<string>('23:59');
-  const [occSortMode, setOccSortMode] = useState<OccupancyPrePostSortMode>('abs_change');
   const flights = useSimStore((state) => state.flights);
-  const deferredOccSortMode = useDeferredValue(occSortMode);
-  const deferredViewFrom = useDeferredValue(viewFrom);
-  const deferredViewTo = useDeferredValue(viewTo);
 
   useEffect(() => {
     setSelectedSeries('best');
@@ -405,12 +258,6 @@ export default function AgentSaResultSummaryPanel({
   }, [isGa, run.runId, run.runKey, selectedPointId]);
 
   useEffect(() => {
-    const range = deriveOccupancyViewRange(occupancyData?.pre_post);
-    setViewFrom(range.from);
-    setViewTo(range.to);
-  }, [occupancyData?.pre_post]);
-
-  useEffect(() => {
     const windows = analysisData?.tv_relief?.windows ?? [];
     if (!windows.length) {
       setSelectedWindowLabel(null);
@@ -436,7 +283,7 @@ export default function AgentSaResultSummaryPanel({
     return map;
   }, [flights]);
   const delayRows = useMemo(
-    () => buildSaFlightRows(analysisData, flightsById),
+    () => buildPlanFlightRows(analysisData?.best_solution, flightsById),
     [analysisData, flightsById],
   );
   const delayedRowsCount = useMemo(
@@ -455,32 +302,12 @@ export default function AgentSaResultSummaryPanel({
     return analysisData?.tv_relief?.absolute_maps?.[selectedWindow.label] ?? {};
   }, [analysisData?.tv_relief?.absolute_maps, selectedWindow]);
 
-  const canRankOccAllChanges = useMemo(() => {
-    const pre = occupancyData?.pre_post?.pre_counts || {};
-    const post = occupancyData?.pre_post?.post_counts || {};
-    const hasPre = Object.values(pre).some(
-      (series) => Array.isArray(series) && (series as unknown[]).length > 0,
-    );
-    const hasPost = Object.values(post).some(
-      (series) => Array.isArray(series) && (series as unknown[]).length > 0,
-    );
-    return hasPre && hasPost;
-  }, [occupancyData?.pre_post?.pre_counts, occupancyData?.pre_post?.post_counts]);
-
-  const hasOccCapacity = useMemo(() => {
-    const capacity = occupancyData?.pre_post?.capacity || {};
-    return Object.values(capacity).some(
-      (series) => Array.isArray(series) && (series as unknown[]).length > 0,
-    );
-  }, [occupancyData?.pre_post?.capacity]);
-
   const status = String(
     analysisData?.metadata?.status ??
       occupancyData?.metadata?.status ??
       'unknown',
   );
   const lastUpdated = formatTimestamp(analysisData?.metadata?.generated_at);
-  const occupancyBinMinutes = Number(occupancyData?.pre_post?.time_bin_minutes) || 15;
   const accAttrib = useMemo(
     () => toSaPerAccAttrib(analysisData?.acc_attributed_delay_full_day),
     [analysisData?.acc_attributed_delay_full_day],
@@ -909,127 +736,13 @@ export default function AgentSaResultSummaryPanel({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 shadow-[0_10px_32px_-20px_rgba(124,58,237,0.58)] backdrop-blur-sm">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <div>
-              <h3 className="text-base font-semibold text-white/90">Occupancy Pre/Post Histograms</h3>
-              <p className="text-xs text-white/60">
-                Compare the selected {isGa ? 'GA Pareto' : 'SA'} solution against the baseline occupancy counts.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-white/55">
-              <span>{formatMetric(occupancyData?.summary?.changed_tv_count, 0)} changed TVs</span>
-              <span>{formatMetric(occupancyData?.summary?.total_delayed_flights, 0)} delayed flights</span>
-              <span>{occupancyBinMinutes} min bins</span>
-            </div>
-          </div>
-
-	          <div className="mt-4 rounded-xl border border-white/10 bg-black/25 p-4">
-	            <div className="mb-4 grid items-end gap-3 lg:grid-cols-[minmax(280px,1fr)_auto_auto]">
-	              <div>
-	                <div className="mb-2 text-[11px] uppercase tracking-wide text-white/45">Visible Time Range</div>
-	                <TimeScaleControl
-	                  time_from={viewFrom}
-	                  time_to={viewTo}
-	                  stepMinutes={occupancyBinMinutes}
-	                  onCommit={(from, to) => {
-	                    clearTimeout(commitTimeout.current);
-	                    commitTimeout.current = setTimeout(() => {
-	                      setViewFrom(from);
-	                      setViewTo(to);
-	                    }, 150);
-	                  }}
-	                />
-	              </div>
-	              <div className="flex items-center justify-start gap-2 lg:justify-end">
-	                <Select
-	                  size="sm"
-	                  className="h-[40px]"
-	                  value={occSortMode}
-	                  aria-label={`${isGa ? 'GA' : 'SA'} occupancy histogram sort`}
-	                  onChange={(e) =>
-	                    setOccSortMode(e.currentTarget.value as OccupancyPrePostSortMode)
-	                  }
-	                >
-	                  <option value="total">Rank by Total</option>
-	                  <option
-	                    value="abs_change"
-	                    disabled={!canRankOccAllChanges}
-	                    title={!canRankOccAllChanges ? 'Pre and post counts required to rank by changes.' : undefined}
-	                  >
-	                    Rank by Absolute Changes
-	                  </option>
-	                  <option
-	                    value="relative_change"
-	                    disabled={!canRankOccAllChanges}
-	                    title={!canRankOccAllChanges ? 'Pre and post counts required to rank by changes.' : undefined}
-	                  >
-	                    Rank by Relative Changes
-	                  </option>
-	                  <option
-	                    value="total_excess_reduced"
-	                    disabled={!canRankOccAllChanges || !hasOccCapacity}
-	                    title={
-	                      !canRankOccAllChanges
-	                        ? 'Pre and post counts required to rank by changes.'
-	                        : !hasOccCapacity
-	                          ? 'Capacity data required to rank by total excess reduced.'
-	                          : undefined
-	                    }
-	                  >
-	                    Total Excess Reduced
-	                  </option>
-	                  <option
-	                    value="total_excess_induced"
-	                    disabled={!canRankOccAllChanges || !hasOccCapacity}
-	                    title={
-	                      !canRankOccAllChanges
-	                        ? 'Pre and post counts required to rank by changes.'
-	                        : !hasOccCapacity
-	                          ? 'Capacity data required to rank by total excess induced.'
-	                          : undefined
-	                    }
-	                  >
-	                    Total Excess Induced
-	                  </option>
-	                  <option
-	                    value="exceedance"
-	                    disabled={!hasOccCapacity}
-	                    title={!hasOccCapacity ? 'Capacity data required to rank by exceedance.' : undefined}
-	                  >
-	                    By Exceedances
-	                  </option>
-	                </Select>
-	              </div>
-	              <div className="text-xs text-white/55">
-	                View {viewFrom} → {viewTo}
-	              </div>
-	            </div>
-	            {occupancyError && !occupancyData?.pre_post ? (
-	              <div className="rounded-xl border border-rose-300/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
-	                {occupancyError}
-	              </div>
-	            ) : (
-	              <OccupancyPrePostPanel
-	                postCounts={occupancyData?.pre_post?.post_counts ?? {}}
-	                preCounts={occupancyData?.pre_post?.pre_counts ?? {}}
-	                capacity={occupancyData?.pre_post?.capacity ?? undefined}
-	                hotspotDiffs={occupancyData?.pre_post ?? null}
-	                tvOrder={occupancyData?.pre_post?.tv_ids_order ?? undefined}
-	                binMinutes={occupancyBinMinutes}
-	                viewFrom={deferredViewFrom}
-	                viewTo={deferredViewTo}
-	                sortMode={deferredOccSortMode}
-	                onSortModeChange={setOccSortMode}
-	                loading={occupancyLoading}
-	                error={occupancyError}
-	                showReliefMap={false}
-	                compact
-	                showLabels={false}
-	              />
-	            )}
-	          </div>
-        </div>
+        <AgentPlanOccupancyCard
+          key={run.runKey}
+          data={occupancyData}
+          loading={occupancyLoading}
+          error={occupancyError}
+          planLabel={`selected ${isGa ? 'GA Pareto' : 'SA'} solution`}
+        />
         </div>
       </section>
       <aside className="agent-result-summary__flights-pane relative flex min-w-0 flex-col overflow-hidden border-l border-white/5">

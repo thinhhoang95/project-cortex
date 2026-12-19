@@ -40,6 +40,10 @@ export interface SaBestSolution {
   };
   total_delay_min?: number | null;
   delays_by_flight?: Record<string, number>;
+  flight_metadata_by_flight?: Record<
+    string,
+    { callsign?: string | null; origin?: string | null; destination?: string | null }
+  >;
 }
 
 export interface SaTvReliefTopTv {

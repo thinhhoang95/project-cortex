@@ -19,7 +19,8 @@ export interface PlanMapFlight {
   delayMinutes: number;
 }
 
-export type PlanMapVolumeRole = "regulated" | "defining";
+/** A plan of regulations shows the first two, a plan of direct delays (MILP) the last two. */
+export type PlanMapVolumeRole = "regulated" | "defining" | "relieved" | "worsened";
 
 export interface PlanMapVolume {
   trafficVolumeId: string;
@@ -37,6 +38,12 @@ export interface PlanMapFocus {
 interface AgentPlanSpatialMapProps {
   flights: PlanMapFlight[];
   volumes: PlanMapVolume[];
+  /** Volume roles in the legend: the main one first, drawn on top. */
+  roles?: readonly PlanMapVolumeRole[];
+  /** False when the paths would hide the volumes; the legend switches them on. */
+  flightsInitiallyVisible?: boolean;
+  /** Why flight paths are missing, when the reason is known. */
+  missingPathsNote?: string;
   focus?: PlanMapFocus | null;
   onClearFocus?: () => void;
   loading?: boolean;
@@ -46,34 +53,83 @@ interface AgentPlanSpatialMapProps {
 // One-hue ordinal ramp for delay (dark = short, light = long) and two
 // categorical hues for the volume roles, checked for colour-vision safety.
 export const DELAY_BUCKET_COLORS = ["#1757ac", "#257de0", "#6aabf1", "#b6d5f8"] as const;
-const ROLE_COLORS: Record<PlanMapVolumeRole, string> = {
-  regulated: "#e76624",
-  defining: "#00a888",
+interface RoleStyle {
+  color: string;
+  label: string;
+  legend: string;
+  title: string;
+  fillOpacity: number;
+  lineWidth: number;
+  /** Write the id of the volume on the map. */
+  labelled: boolean;
+}
+
+const ROLES: Record<PlanMapVolumeRole, RoleStyle> = {
+  regulated: {
+    color: "#e76624",
+    label: "Regulated TV",
+    legend: "regulated TVs",
+    title: "Traffic volumes where a rate is applied",
+    fillOpacity: 0.2,
+    lineWidth: 1.8,
+    labelled: true,
+  },
+  defining: {
+    color: "#00a888",
+    label: "Other defining volume",
+    legend: "other defining volumes",
+    title: "Other volumes that the regulated flows are defined by",
+    fillOpacity: 0.1,
+    lineWidth: 1.2,
+    labelled: false,
+  },
+  relieved: {
+    color: "#00a888",
+    label: "Relieved TV",
+    legend: "relieved TVs",
+    title: "Traffic volumes with fewer overloaded time bins after the plan",
+    fillOpacity: 0.1,
+    lineWidth: 1.2,
+    labelled: false,
+  },
+  worsened: {
+    color: "#e76624",
+    label: "Worsened TV",
+    legend: "worsened TVs",
+    title: "Traffic volumes with more overloaded time bins after the plan",
+    fillOpacity: 0.2,
+    lineWidth: 1.8,
+    labelled: true,
+  },
 };
-const ROLE_LABELS: Record<PlanMapVolumeRole, string> = {
-  regulated: "Regulated TV",
-  defining: "Other defining volume",
-};
+// Drawing order, from the bottom up.
+const ROLE_ORDER: readonly PlanMapVolumeRole[] = ["defining", "relieved", "regulated", "worsened"];
+const REGULATION_ROLES: readonly PlanMapVolumeRole[] = ["regulated", "defining"];
+const fillLayer = (role: PlanMapVolumeRole) => `plan-volumes-${role}-fill`;
+const lineLayer = (role: PlanMapVolumeRole) => `plan-volumes-${role}-line`;
 
 const VOLUME_SOURCE = "plan-volumes";
 const FLIGHT_SOURCE = "plan-flights";
 const LAYERS = {
-  definingFill: "plan-volumes-defining-fill",
-  definingLine: "plan-volumes-defining-line",
-  regulatedFill: "plan-volumes-regulated-fill",
-  regulatedLine: "plan-volumes-regulated-line",
   flights: "plan-flights-line",
   points: "plan-volumes-point",
   labels: "plan-volumes-label",
 } as const;
 
-type LayerGroup = "flights" | "regulated" | "defining";
+type LayerGroup = "flights" | PlanMapVolumeRole;
 
 const GROUP_LAYERS: Record<LayerGroup, string[]> = {
   flights: [LAYERS.flights],
-  regulated: [LAYERS.regulatedFill, LAYERS.regulatedLine],
-  defining: [LAYERS.definingFill, LAYERS.definingLine],
+  regulated: [fillLayer("regulated"), lineLayer("regulated")],
+  defining: [fillLayer("defining"), lineLayer("defining")],
+  relieved: [fillLayer("relieved"), lineLayer("relieved")],
+  worsened: [fillLayer("worsened"), lineLayer("worsened")],
 };
+
+function labelFilter(roles: readonly PlanMapVolumeRole[]): maplibregl.FilterSpecification {
+  const labelled = roles.filter((role) => ROLES[role].labelled);
+  return ["all", ["in", ["get", "role"], ["literal", labelled]], ["boolean", ["get", "focused"], true]];
+}
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -155,13 +211,16 @@ function formatDelay(minutes: number): string {
 }
 
 /**
- * Combined map of a regulation plan: regulated traffic volumes, the other
- * volumes that define the regulated flows, and the delayed flights coloured
- * by delay. A focus dims everything outside one regulation.
+ * Combined map of a plan: its traffic volumes by role (regulated and defining
+ * ones, or relieved and worsened ones) and the delayed flights coloured by
+ * delay. A focus dims everything outside one regulation.
  */
 export default function AgentPlanSpatialMap({
   flights,
   volumes,
+  roles = REGULATION_ROLES,
+  flightsInitiallyVisible = true,
+  missingPathsNote,
   focus = null,
   onClearFocus,
   loading = false,
@@ -172,9 +231,11 @@ export default function AgentPlanSpatialMap({
   const [mapReady, setMapReady] = useState(false);
   const [hover, setHover] = useState<HoverInfo | null>(null);
   const [visible, setVisible] = useState<Record<LayerGroup, boolean>>({
-    flights: true,
+    flights: flightsInitiallyVisible,
     regulated: true,
     defining: true,
+    relieved: true,
+    worsened: true,
   });
   const [volumeFeatures, setVolumeFeatures] = useState<Map<string, TrafficVolumeFeature>>(new Map());
   const [volumesLoading, setVolumesLoading] = useState(false);
@@ -344,27 +405,24 @@ export default function AgentPlanSpatialMap({
         on,
         off,
       ];
-      const roleLayers: Array<[PlanMapVolumeRole, string, string, number]> = [
-        ["defining", LAYERS.definingFill, LAYERS.definingLine, 0.1],
-        ["regulated", LAYERS.regulatedFill, LAYERS.regulatedLine, 0.2],
-      ];
-      for (const [role, fillId, lineId, fillOpacity] of roleLayers) {
+      for (const role of ROLE_ORDER) {
+        const style = ROLES[role];
         const filter: maplibregl.FilterSpecification = ["all", polygons, ["==", ["get", "role"], role]];
         map.addLayer({
-          id: fillId,
+          id: fillLayer(role),
           type: "fill",
           source: VOLUME_SOURCE,
           filter,
-          paint: { "fill-color": ROLE_COLORS[role], "fill-opacity": dimmed(fillOpacity, 0.02) },
+          paint: { "fill-color": style.color, "fill-opacity": dimmed(style.fillOpacity, 0.02) },
         });
         map.addLayer({
-          id: lineId,
+          id: lineLayer(role),
           type: "line",
           source: VOLUME_SOURCE,
           filter,
           paint: {
-            "line-color": ROLE_COLORS[role],
-            "line-width": role === "regulated" ? 1.8 : 1.2,
+            "line-color": style.color,
+            "line-width": style.lineWidth,
             "line-opacity": dimmed(0.9, 0.12),
           },
         });
@@ -396,7 +454,13 @@ export default function AgentPlanSpatialMap({
         source: VOLUME_SOURCE,
         filter: ["==", ["geometry-type"], "Point"],
         paint: {
-          "circle-color": ["match", ["get", "role"], "regulated", ROLE_COLORS.regulated, ROLE_COLORS.defining],
+          "circle-color": [
+            "match",
+            ["get", "role"],
+            ["regulated", "worsened"],
+            ROLES.regulated.color,
+            ROLES.defining.color,
+          ],
           "circle-radius": 5,
           "circle-opacity": dimmed(0.95, 0.15),
           "circle-stroke-color": "#020617",
@@ -407,7 +471,7 @@ export default function AgentPlanSpatialMap({
         id: LAYERS.labels,
         type: "symbol",
         source: VOLUME_SOURCE,
-        filter: ["all", ["==", ["get", "role"], "regulated"], ["boolean", ["get", "focused"], true]],
+        filter: labelFilter(ROLE_ORDER),
         layout: {
           "text-field": ["get", "id"],
           "text-font": ["Noto Sans Regular"],
@@ -427,8 +491,8 @@ export default function AgentPlanSpatialMap({
 
     const handleMove = (event: maplibregl.MapMouseEvent) => {
       const { x, y } = event.point;
-      const hitLayers = [LAYERS.flights, LAYERS.points, LAYERS.regulatedFill, LAYERS.definingFill].filter(
-        (id) => map.getLayer(id),
+      const hitLayers = [LAYERS.flights, LAYERS.points, ...ROLE_ORDER.map(fillLayer)].filter((id) =>
+        map.getLayer(id),
       );
       if (hitLayers.length === 0) return;
       const hits = map.queryRenderedFeatures(
@@ -465,12 +529,12 @@ export default function AgentPlanSpatialMap({
         return;
       }
       volumeHits.sort(
-        (a, b) => Number(b.properties?.role === "regulated") - Number(a.properties?.role === "regulated"),
+        (a, b) => ROLE_ORDER.indexOf(b.properties?.role) - ROLE_ORDER.indexOf(a.properties?.role),
       );
       const [first, ...rest] = volumeHits;
-      const role = first.properties?.role === "regulated" ? "regulated" : "defining";
+      const role = first.properties?.role as PlanMapVolumeRole;
       const details = String(first.properties?.details ?? "").split("\n").filter(Boolean);
-      const lines = [ROLE_LABELS[role], ...details];
+      const lines = [ROLES[role].label, ...details];
       if (rest.length > 0) {
         const names = rest.slice(0, 4).map((hit) => String(hit.properties?.id));
         lines.push(`Also here: ${names.join(", ")}${rest.length > 4 ? ` +${rest.length - 4}` : ""}`);
@@ -509,15 +573,15 @@ export default function AgentPlanSpatialMap({
       }
     }
     if (map.getLayer(LAYERS.points)) {
-      const roles = (["regulated", "defining"] as const).filter((role) => visible[role]);
+      const shown = ROLE_ORDER.filter((role) => visible[role]);
       map.setFilter(LAYERS.points, [
         "all",
         ["==", ["geometry-type"], "Point"],
-        ["in", ["get", "role"], ["literal", roles]],
+        ["in", ["get", "role"], ["literal", shown]],
       ]);
     }
     if (map.getLayer(LAYERS.labels)) {
-      map.setLayoutProperty(LAYERS.labels, "visibility", visible.regulated ? "visible" : "none");
+      map.setFilter(LAYERS.labels, labelFilter(ROLE_ORDER.filter((role) => visible[role])));
     }
   }, [mapReady, visible]);
 
@@ -559,7 +623,7 @@ export default function AgentPlanSpatialMap({
   }, [flights, focusFlightIds]);
 
   const roleCounts = useMemo(() => {
-    const counts: Record<PlanMapVolumeRole, number> = { regulated: 0, defining: 0 };
+    const counts: Record<PlanMapVolumeRole, number> = { regulated: 0, defining: 0, relieved: 0, worsened: 0 };
     for (const volume of volumes) {
       if (focusVolumeIds && !focusVolumeIds.has(volume.trafficVolumeId)) continue;
       counts[volume.role] += 1;
@@ -639,32 +703,29 @@ export default function AgentPlanSpatialMap({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {(["regulated", "defining"] as const).map((role) => (
+            {roles.map((role) => (
               <button
                 key={role}
                 type="button"
                 className={chipClass(visible[role])}
                 onClick={() => toggle(role)}
                 aria-pressed={visible[role]}
-                title={
-                  role === "regulated"
-                    ? "Traffic volumes where a rate is applied"
-                    : "Other volumes that the regulated flows are defined by"
-                }
+                title={ROLES[role].title}
               >
                 <span
                   className="h-2.5 w-2.5 rounded-sm border"
-                  style={{ borderColor: ROLE_COLORS[role], backgroundColor: `${ROLE_COLORS[role]}55` }}
+                  style={{ borderColor: ROLES[role].color, backgroundColor: `${ROLES[role].color}55` }}
                 />
                 <span className="font-semibold">{roleCounts[role]}</span>
-                {role === "regulated" ? "regulated TVs" : "other defining volumes"}
+                {ROLES[role].legend}
               </button>
             ))}
           </div>
         </div>
         {missingPaths > 0 && (
           <div className="mt-1 text-[10px] text-white/40">
-            {missingPaths} of {flights.length} flight paths are not loaded in the current traffic sample.
+            {missingPathsNote ??
+              `${missingPaths} of ${flights.length} flight paths are not loaded in the current traffic sample.`}
           </div>
         )}
       </div>

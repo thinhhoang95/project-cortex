@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { groupFlightRows, sortFlightRows, type AgentFlightRow } from "./agentFlightRows";
+import {
+  buildPlanFlightRows,
+  groupFlightRows,
+  sortFlightRows,
+  type AgentFlightRow,
+} from "./agentFlightRows";
+import type { Trajectory } from "./models";
 
 const row = (
   flightId: string,
@@ -65,5 +71,23 @@ describe("groupFlightRows", () => {
       ["Step 1", ["A"]],
       ["Other flights", ["C"]],
     ]);
+  });
+
+  it("builds rows of a plan with direct delays, also for flights that are not loaded", () => {
+    const loaded = new Map([
+      ["1", { flightId: "1", callSign: "AFR1", origin: "LFPG", destination: "LEMD" } as Trajectory],
+    ]);
+    const rows = buildPlanFlightRows(
+      {
+        delays_by_flight: { "1": 5, "2": 20 },
+        flight_metadata_by_flight: { "2": { origin: "EDDF", destination: "LIRF" } },
+      },
+      loaded,
+    );
+    expect(rows.map((r) => [r.callsign, r.origin, r.destination, r.delayMinutes])).toEqual([
+      ["2", "EDDF", "LIRF", 20],
+      ["AFR1", "LFPG", "LEMD", 5],
+    ]);
+    expect(buildPlanFlightRows(null, loaded)).toEqual([]);
   });
 });
