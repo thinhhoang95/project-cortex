@@ -88,3 +88,29 @@ describe("sectors together", () => {
     expect(sumSectors([sector("B", [[4]], undefined, [15])], 1, 1).edited).toBeUndefined();
   });
 });
+
+describe("flights over the day", () => {
+  it("sums over one hour every 15 minutes, as the entry and occupancy counts", async () => {
+    const { windowCounts } = await import("@/lib/dynamicRadFlights");
+    // one flight from 10:10 to 11:20, one from 10:50 to 10:55
+    const counts = windowCounts([
+      { t0: 36600, t1: 40800 },
+      { t0: 39000, t1: 39300 },
+    ]);
+    const at = (clock: string) => counts.starts.indexOf(Number(clock.slice(0, 2)) * 3600 + Number(clock.slice(3)) * 60);
+    expect([counts.starts.length, counts.starts[1], counts.window]).toEqual([96, 900, 3600]);
+    // a take-off is in the four windows that hold its moment
+    expect(["09:00", "09:15", "10:00", "10:15", "10:45", "11:00"].map((clock) => counts.entering[at(clock)])).toEqual([0, 1, 2, 1, 1, 0]);
+    expect(counts.entering.reduce((sum, value) => sum + value, 0)).toBe(8);
+    // in the air: every window that overlaps the flight, the one that starts as it lands included
+    expect(["09:00", "09:15", "10:00", "11:00", "11:15", "11:30"].map((clock) => counts.present[at(clock)])).toEqual([0, 1, 2, 1, 1, 0]);
+  });
+
+  it("goes on past midnight while a flight is in the air", async () => {
+    const { windowCounts } = await import("@/lib/dynamicRadFlights");
+    const counts = windowCounts([{ t0: 85000, t1: 90000 }]);
+    expect(counts.starts.at(-1)).toBe(90000);
+    expect(counts.present.at(-1)).toBe(1);
+    expect(windowCounts([]).present.every((value) => value === 0)).toBe(true);
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleDot, Eraser, Eye, EyeOff, Layers, MapPinned, Route, Tag, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ChartColumn, CircleDot, Eraser, Eye, EyeOff, Layers, MapPinned, Route, Tag, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 import type { FlightMark } from "@/components/dynamic-rad/flightMarks";
@@ -23,6 +23,8 @@ export type MapDisplay = {
   after: boolean;
   /** Names of the points and areas of the drawn rules. */
   names: boolean;
+  /** When the flights that are brought out fly, as a chart over the day in the side panel. */
+  times: boolean;
 };
 
 type Props = {
@@ -113,6 +115,15 @@ export default function MapDisplayPanel(props: Props) {
             removeLabel={`Take the flights of ${mark.label} off the map`}
           />
         ))}
+        {marks.length > 0 && (
+          <Toggle
+            icon={ChartColumn}
+            on={display.times}
+            tone="amber"
+            onClick={() => set({ times: !display.times })}
+            label="When these flights fly: a chart over the day in the side panel, per hour every 15 minutes"
+          />
+        )}
         {finding && <Waiting className="text-[11px]">{finding}</Waiting>}
 
         <Divider />

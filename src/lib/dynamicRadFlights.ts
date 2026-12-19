@@ -204,3 +204,41 @@ export function sumSectors(sectors: SectorCounts[], slots: number, metrics: numb
     max_fl: null,
   };
 }
+
+// -- flights over the day ------------------------------------------------------------------------------------------------
+
+/** As the entry and occupancy counts of the traffic volumes: sums over one hour, every 15 minutes. */
+export const WINDOW_S = 3600;
+export const STRIDE_S = 900;
+
+export interface WindowCounts {
+  /** Start of each window, seconds since midnight; a window runs from its start for `window` seconds. */
+  starts: number[];
+  window: number;
+  /** Flights that take off within the window: each flight is in four windows of one hour every 15 minutes. */
+  entering: number[];
+  /** Flights that are in the air at some moment of the window. */
+  present: number[];
+}
+
+/**
+ * How many of the flights each window holds. The windows cover the day, and go on past midnight as long as a flight is
+ * still in the air.
+ */
+export function windowCounts(flights: readonly { t0: number; t1: number }[], window = WINDOW_S, stride = STRIDE_S): WindowCounts {
+  const last = flights.reduce((latest, flight) => Math.max(latest, flight.t1), 86400 - 1);
+  const count = Math.floor(last / stride) + 1;
+  const starts = Array.from({ length: count }, (_, index) => index * stride);
+  const entering = new Array<number>(count).fill(0);
+  const present = new Array<number>(count).fill(0);
+  for (const flight of flights) {
+    if (!(flight.t1 >= flight.t0)) continue;
+    // the windows [s, s + window) with s <= t0 < s + window
+    const off = Math.floor(flight.t0 / stride);
+    for (let index = Math.max(0, Math.floor((flight.t0 - window) / stride) + 1); index <= off && index < count; index++) entering[index]++;
+    // the windows that overlap the flight: s <= t1 and s + window > t0
+    const down = Math.min(count - 1, Math.floor(flight.t1 / stride));
+    for (let index = Math.max(0, Math.floor((flight.t0 - window) / stride) + 1); index <= down; index++) present[index]++;
+  }
+  return { starts, window, entering, present };
+}

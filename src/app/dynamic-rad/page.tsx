@@ -11,6 +11,7 @@ import ComponentDetailPanel from "@/components/dynamic-rad/ComponentDetailPanel"
 import ComputeDialog from "@/components/dynamic-rad/ComputeDialog";
 import DynamicRadCanvas from "@/components/dynamic-rad/DynamicRadCanvas";
 import EditBasketPanel from "@/components/dynamic-rad/EditBasketPanel";
+import FlightTimeChart from "@/components/dynamic-rad/FlightTimeChart";
 import MapDisplayPanel, { type MapDisplay } from "@/components/dynamic-rad/MapDisplayPanel";
 import PlacesPanel from "@/components/dynamic-rad/PlacesPanel";
 import PlanPanel from "@/components/dynamic-rad/PlanPanel";
@@ -43,6 +44,7 @@ import {
   type PreviewResult,
   type ResultPayload,
   type RuleListItem,
+  formatCount,
 } from "@/lib/dynamicRad";
 import type { Trajectory } from "@/lib/models";
 import { isDrawn, type LegendKey } from "@/lib/ruleShapes";
@@ -55,7 +57,7 @@ const MOST_MARKS = 6;
 const PREVIEW_MARK = "preview";
 /** Rules that can be drawn on the map at once; one more takes the place of the oldest. */
 const MOST_RULES = 8;
-const ALL_SHOWN: MapDisplay = { places: true, flights: true, before: true, after: true, names: true };
+const ALL_SHOWN: MapDisplay = { places: true, flights: true, before: true, after: true, names: true, times: true };
 const NO_FLIGHTS: Trajectory[] = [];
 
 export default function DynamicRadPage() {
@@ -458,6 +460,14 @@ function DynamicRad() {
             />
           )}
         </div>
+        {display.times && highlight.length > 0 && (
+          <div className={`${PANEL} pointer-events-auto shrink-0 px-4 pb-2 pt-3`}>
+            <FlightTimeChart
+              flights={highlight}
+              label={`${formatCount(highlight.length)} ${highlight.length === 1 ? "flight" : "flights"} of ${marks.length === 1 ? marks[0].label : `${marks.length} groups`}`}
+            />
+          </div>
+        )}
         {shownView && baseId && (
           <div className={`${PANEL} pointer-events-auto space-y-3 p-4`}>
             <Segmented
