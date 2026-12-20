@@ -18,7 +18,8 @@ export async function GET(request: NextRequest, context: Context): Promise<Respo
   const backend = process.env.BACKEND_URL || "http://localhost:8000";
   const known = request.headers.get("if-none-match");
   try {
-    const upstream = await fetch(`${backend}/map_data/${path}`, {
+    // `?plan=`: the flights of the day of a draft instead of the filed ones
+    const upstream = await fetch(`${backend}/map_data/${path}${new URL(request.url).search}`, {
       headers: withAuth(request, known ? { "If-None-Match": known } : undefined),
       cache: "no-store",
       signal: request.signal,

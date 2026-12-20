@@ -50,13 +50,18 @@ type Props = {
   /** Without a name: all of them. */
   onRuleRemove: (rule?: string) => void;
   problem: string | null;
+  /** A page without the circles of the places has no switch for them. */
+  noPlaces?: boolean;
+  /** What is drawn and what was computed, on a page where these are not rules and edits. */
+  words?: { one: string; changes: string };
 };
 
 const BAR = "rounded-2xl border border-white/20 bg-white/20 text-white shadow-xl backdrop-blur-md";
 const ICON = "h-4 w-4 shrink-0";
 
 export default function MapDisplayPanel(props: Props) {
-  const { display, onDisplay, changed, marks, drawn, finding, onUnmark, rules, ruleLoading, hiddenRoles, onRole, onRuleVisible, onRuleFocus, onRuleRemove, problem } = props;
+  const { display, onDisplay, changed, marks, drawn, finding, onUnmark, rules, ruleLoading, hiddenRoles, onRole, onRuleVisible, onRuleFocus, onRuleRemove, problem, noPlaces = false } = props;
+  const { one, changes } = props.words ?? { one: "rule", changes: "the edits" };
   const showFlightLines = useSimStore((state) => state.showFlightLines);
   const setShowFlightLines = useSimStore((state) => state.setShowFlightLines);
   const set = (change: Partial<MapDisplay>) => onDisplay({ ...display, ...change });
@@ -74,15 +79,15 @@ export default function MapDisplayPanel(props: Props) {
       )}
       <div role="toolbar" aria-label="What the map shows" className={`${BAR} flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 px-3 py-1.5`}>
         <Layers aria-hidden="true" className={`${ICON} text-white/60`} />
-        <Toggle icon={CircleDot} on={display.places} onClick={() => set({ places: !display.places })} label="Places of the rules, as circles" />
+        {!noPlaces && <Toggle icon={CircleDot} on={display.places} onClick={() => set({ places: !display.places })} label="Places of the rules, as circles" />}
         <Toggle icon={Route} on={showFlightLines} onClick={() => setShowFlightLines(!showFlightLines)} label="Planned routes of the flights in the air" />
         {changed && (
           <>
-            <Toggle on={display.before} onClick={() => set({ before: !display.before })} label={`Routes before the edits (${formatCount(changed.before)})`}>
+            <Toggle on={display.before} onClick={() => set({ before: !display.before })} label={`Routes before ${changes} (${formatCount(changed.before)})`}>
               <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-slate-300" />
               <Count>{changed.before}</Count>
             </Toggle>
-            <Toggle on={display.after} onClick={() => set({ after: !display.after })} label={`New routes after the edits (${formatCount(changed.after)})`}>
+            <Toggle on={display.after} onClick={() => set({ after: !display.after })} label={`New routes after ${changes} (${formatCount(changed.after)})`}>
               <span aria-hidden="true" className="h-0.5 w-4 bg-slate-50" />
               <Count>{changed.after}</Count>
             </Toggle>
@@ -99,7 +104,7 @@ export default function MapDisplayPanel(props: Props) {
           label={
             marks.length
               ? `${formatCount(marked)} ${marked === 1 ? "flight" : "flights"} brought out${drawn < marked ? `, ${formatCount(drawn)} with a route on this map` : ""}`
-              : "No flights are brought out. Click the number of flights of a rule or of a place."
+              : noPlaces ? "No flights are brought out." : "No flights are brought out. Click the number of flights of a rule or of a place."
           }
         >
           {marks.length > 0 && <Count>{marked}</Count>}
@@ -128,7 +133,7 @@ export default function MapDisplayPanel(props: Props) {
 
         <Divider />
         <MapPinned aria-hidden="true" className={`${ICON} ${rules.length ? "text-sky-200" : "text-white/40"}`} />
-        {!rules.length && !ruleLoading && <span className="sr-only">No rule is drawn. Click the map icon beside the name of a rule.</span>}
+        {!rules.length && !ruleLoading && <span className="sr-only">{`No ${one} is drawn. Click the map icon beside the name of a ${one}.`}</span>}
         {rules.map(({ shape, visible }) => {
           const empty = !isDrawn(shape);
           const about = [`${shape.rule}, ${shape.annex}: ${effectText(shape)}.`, shape.undrawn.length ? `Not on the map: ${shape.undrawn.join(", ")}.` : ""];
@@ -182,7 +187,7 @@ export default function MapDisplayPanel(props: Props) {
           </span>
         )}
         {rules.length > 0 && (
-          <Toggle icon={Tag} on={display.names} onClick={() => set({ names: !display.names })} label="Names of the points and areas of the drawn rules" />
+          <Toggle icon={Tag} on={display.names} onClick={() => set({ names: !display.names })} label={`Names of the points and areas of the drawn ${one}s`} />
         )}
 
         {anything && (
@@ -190,8 +195,8 @@ export default function MapDisplayPanel(props: Props) {
             <Divider />
             <button
               type="button"
-              aria-label="Take all flights and rules off the map"
-              title="Take all flights and rules off the map"
+              aria-label={`Take all flights and ${one}s off the map`}
+              title={`Take all flights and ${one}s off the map`}
               onClick={() => {
                 onUnmark();
                 onRuleRemove();

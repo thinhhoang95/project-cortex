@@ -18,6 +18,8 @@ export const SHAPE_ROLES = [
   "arrival",
   "departure",
   "arrival_departure",
+  "offload",
+  "onload",
 ] as const;
 export type ShapeRole = (typeof SHAPE_ROLES)[number];
 export type LinkKind = "airway" | "direct" | "then" | "any";
@@ -84,6 +86,8 @@ export const LEGEND_KEYS = [
   "entry_exit",
   "intermediate",
   "connecting",
+  "offload",
+  "onload",
 ] as const;
 export type LegendKey = (typeof LEGEND_KEYS)[number];
 /** How an area is filled: crossed stripes, stripes one way, a tint, or only its outline. */
@@ -106,6 +110,8 @@ const KEY_OF: Record<ShapeRole, LegendKey> = {
   arrival: "connecting",
   departure: "connecting",
   arrival_departure: "connecting",
+  offload: "offload",
+  onload: "onload",
 };
 
 export function legendKey(role: ShapeRole): LegendKey {
@@ -129,6 +135,9 @@ export const LEGEND: Record<LegendKey, { color: string; letter: string; fill: Ar
   entry_exit: { color: "#e24d8b", letter: "EX", fill: "none", label: "Entry and exit", hint: "Free-route entry and exit point (EX)" },
   intermediate: { color: "#338ced", letter: "I", fill: "none", label: "Intermediate", hint: "Free-route intermediate point (I)" },
   connecting: { color: "#d28e05", letter: "A", fill: "none", label: "Arrival or departure", hint: "Arrival or departure connecting point (A, D)" },
+  // the two sides of a reroute scenario: stripes for what the traffic leaves, a tint for where it should go
+  offload: { color: "#ef4444", letter: "", fill: "stripe", label: "Off-load", hint: "Off-load area: closed for the traffic of the scenario while it is on" },
+  onload: { color: "#22c55e", letter: "", fill: "tint", label: "On-load", hint: "On-load area: where the traffic of the scenario is expected to go" },
 };
 
 /** The letter in the marker of a point. */
@@ -152,6 +161,7 @@ export const EFFECT_TEXT: Record<string, string> = {
   level_cap: "Level cap for the traffic shown",
   direct_limits: "Limits for directs in this airspace",
   free_route: "Free-route area with its entry, exit and intermediate points",
+  reroute: "Reroute scenario: off-load areas closed for the traffic shown, which is expected in the on-load areas",
 };
 
 export function effectText(shape: Pick<RuleShape, "effects">): string {

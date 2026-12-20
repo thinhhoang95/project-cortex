@@ -17,6 +17,8 @@ import FlightQueryDialog from '@/components/FlightQueryDialog';
 import { APP_VERSION, VERSION_CODENAME } from '@/lib/version';
 import { formatFlightLevelRange } from '@/lib/trafficVolumeFormat';
 import SettingsDialog from '@/components/SettingsDialog';
+import ServerTrafficBadge from '@/components/regulation/ServerTrafficBadge';
+import { useExperimentalFeatures } from '@/components/useExperimentalFeaturesStore';
 
 type SearchResult =
   | { id: string; type: 'flight'; flight: any }
@@ -43,8 +45,10 @@ export default function Header() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showRegulationDropdown, setShowRegulationDropdown] = useState(false);
   const [showDynamicRadDropdown, setShowDynamicRadDropdown] = useState(false);
+  const [showRerouteDropdown, setShowRerouteDropdown] = useState(false);
 
   const router = useRouter();
+  const { enabled: experimental } = useExperimentalFeatures();
   const {
     flights,
     setFocusMode,
@@ -63,6 +67,7 @@ export default function Header() {
   } = useSimStore();
   const pathname = usePathname();
   const dynamicRadActive = pathname === '/dynamic-rad' || pathname === '/rad-preview' || pathname === '/complexity';
+  const rerouteActive = pathname === '/reroute' || pathname === '/reroute-scenarios';
   const regulationActive = pathname === '/regulations' || pathname?.startsWith('/flows');
   const analyticsActive =
     pathname?.includes('/original_count') ||
@@ -140,6 +145,10 @@ export default function Header() {
     const matchingCollapsedSectors = collapsedSectors.filter(sector =>
       String(sector.properties?.collapsed_sector || '').toLowerCase() === searchQuery.toLowerCase()
     );
+    const { flLowerBound, flUpperBound } = useSimStore.getState();
+    const matchingSector = matchingCollapsedSectors.find(({ properties }) =>
+      (properties.min_fl ?? 0) <= flUpperBound && (properties.max_fl ?? 9999) >= flLowerBound
+    ) ?? matchingCollapsedSectors[0];
 
     const results = [
       ...matchingFlights.map(flight => ({
@@ -152,11 +161,11 @@ export default function Header() {
         type: 'traffic_volume' as const,
         trafficVolume: volume
       })),
-      ...matchingCollapsedSectors.map(sector => ({
-        id: String(sector.properties?.collapsed_sector || ''),
+      ...(matchingSector ? [{
+        id: String(matchingSector.properties?.collapsed_sector || ''),
         type: 'collapsed_sector' as const,
-        collapsedSector: sector
-      }))
+        collapsedSector: matchingSector
+      }] : [])
     ];
 
     // Simulate search delay
@@ -273,6 +282,7 @@ export default function Header() {
             <span className="text-[0.6rem] font-bold uppercase text-green-400 bg-green-500/20 border border-green-500/30 rounded-full px-1.5 py-0.5 leading-none">
               Preview
             </span>
+            <ServerTrafficBadge />
           </div>
 
           <div className="flex items-center space-x-4 xl:space-x-8">
@@ -280,9 +290,11 @@ export default function Header() {
               <Link href="/" className={`${pathname === '/' ? 'text-blue-300' : 'text-white/80'} hover:text-white transition-colors whitespace-nowrap`}>
                 Monitoring
               </Link>
-              <Link href="/predictions" className={`${pathname === '/predictions' ? 'text-blue-300' : 'text-white/80'} hover:text-white transition-colors whitespace-nowrap`}>
-                Prediction
-              </Link>
+              {experimental && (
+                <Link href="/predictions" className={`${pathname === '/predictions' ? 'text-blue-300' : 'text-white/80'} hover:text-white transition-colors whitespace-nowrap`}>
+                  Prediction
+                </Link>
+              )}
               <div className="hidden xl:block relative">
                 <button
                   onClick={() => setShowDynamicRadDropdown(!showDynamicRadDropdown)}
@@ -302,28 +314,57 @@ export default function Header() {
                     >
                       Rule Impact and Editing
                     </Link>
-                    <Link
-                      href="/rad-preview"
-                      onClick={() => setShowDynamicRadDropdown(false)}
-                      className={menuItemClass(pathname === '/rad-preview', true)}
-                    >
-                      RAD Library
-                    </Link>
-                    <Link
-                      href="/complexity"
-                      onClick={() => setShowDynamicRadDropdown(false)}
-                      className={menuItemClass(pathname === '/complexity', true)}
-                    >
-                      Complexity
-                    </Link>
+                    {experimental && (
+                      <Link
+                        href="/rad-preview"
+                        onClick={() => setShowDynamicRadDropdown(false)}
+                        className={menuItemClass(pathname === '/rad-preview', true)}
+                      >
+                        RAD Library
+                      </Link>
+                    )}
+                    {experimental && (
+                      <Link
+                        href="/complexity"
+                        onClick={() => setShowDynamicRadDropdown(false)}
+                        className={menuItemClass(pathname === '/complexity', true)}
+                      >
+                        Complexity
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
 
               {/* Always-visible links on xl+; hidden on smaller screens */}
-              <Link href="/reroute" className={`hidden xl:inline ${pathname === '/reroute' ? 'text-blue-300' : 'text-white/80'} hover:text-white transition-colors whitespace-nowrap`}>
-                Reroute
-              </Link>
+              <div className="hidden xl:block relative">
+                <button
+                  onClick={() => setShowRerouteDropdown(!showRerouteDropdown)}
+                  className={`${rerouteActive ? 'text-blue-300' : 'text-white/80'} hover:text-white transition-colors whitespace-nowrap`}
+                >
+                  Reroute
+                </button>
+                {showRerouteDropdown && (
+                  <div className="absolute left-0 top-full mt-2 w-52 glass-menu rounded-lg shadow-xl z-[2100]">
+                    <Link
+                      href="/reroute-scenarios"
+                      onClick={() => setShowRerouteDropdown(false)}
+                      className={menuItemClass(pathname === '/reroute-scenarios', true)}
+                    >
+                      Reroute Scenarios
+                    </Link>
+                    {experimental && (
+                      <Link
+                        href="/reroute"
+                        onClick={() => setShowRerouteDropdown(false)}
+                        className={menuItemClass(pathname === '/reroute', true)}
+                      >
+                        Free Reroutes
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </div>
               <div className="hidden xl:block relative">
                 <button
                   onClick={() => setShowRegulationDropdown(!showRegulationDropdown)}
@@ -340,13 +381,15 @@ export default function Header() {
                     >
                       Regulation Design
                     </Link>
-                    <Link
-                      href="/flows"
-                      onClick={() => setShowRegulationDropdown(false)}
-                      className={menuItemClass(Boolean(pathname?.startsWith('/flows')))}
-                    >
-                      Regulation Rate Tuning
-                    </Link>
+                    {experimental && (
+                      <Link
+                        href="/flows"
+                        onClick={() => setShowRegulationDropdown(false)}
+                        className={menuItemClass(Boolean(pathname?.startsWith('/flows')))}
+                      >
+                        Regulation Rate Tuning
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
@@ -373,13 +416,15 @@ export default function Header() {
                     >
                       Compare Regulations Plans
                     </Link>
-                    <Link
-                      href="/solution-comparison"
-                      onClick={() => setShowAnalyticsDropdown(false)}
-                      className={menuItemClass(Boolean(pathname?.includes('/solution-comparison')))}
-                    >
-                      Compare DeepFlow Plans
-                    </Link>
+                    {experimental && (
+                      <Link
+                        href="/solution-comparison"
+                        onClick={() => setShowAnalyticsDropdown(false)}
+                        className={menuItemClass(Boolean(pathname?.includes('/solution-comparison')))}
+                      >
+                        Compare DeepFlow Plans
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
@@ -403,30 +448,45 @@ export default function Header() {
                     >
                       Rule Impact and Editing
                     </Link>
+                    {experimental && (
+                      <Link
+                        href="/rad-preview"
+                        onClick={() => setShowMoreMenu(false)}
+                        className={menuItemClass(pathname === '/rad-preview', true)}
+                      >
+                        RAD Library
+                        <span className="text-[0.6rem] font-bold uppercase text-green-400 bg-green-500/20 border border-green-500/30 rounded-full px-1.5 py-0.5 leading-none">
+                          New
+                        </span>
+                      </Link>
+                    )}
+                    {experimental && (
+                      <Link
+                        href="/complexity"
+                        onClick={() => setShowMoreMenu(false)}
+                        className={menuItemClass(pathname === '/complexity')}
+                      >
+                        Complexity
+                      </Link>
+                    )}
+                    <div className="mx-4 my-1 glass-menu-divider" />
+                    <p className="px-4 pt-1 pb-0.5 text-xs text-[var(--menu-text-muted)] uppercase tracking-wide">Reroute</p>
                     <Link
-                      href="/rad-preview"
+                      href="/reroute-scenarios"
                       onClick={() => setShowMoreMenu(false)}
-                      className={menuItemClass(pathname === '/rad-preview', true)}
+                      className={menuItemClass(pathname === '/reroute-scenarios')}
                     >
-                      RAD Library
-                      <span className="text-[0.6rem] font-bold uppercase text-green-400 bg-green-500/20 border border-green-500/30 rounded-full px-1.5 py-0.5 leading-none">
-                        New
-                      </span>
+                      Reroute Scenarios
                     </Link>
-                    <Link
-                      href="/complexity"
-                      onClick={() => setShowMoreMenu(false)}
-                      className={menuItemClass(pathname === '/complexity')}
-                    >
-                      Complexity
-                    </Link>
-                    <Link
-                      href="/reroute"
-                      onClick={() => setShowMoreMenu(false)}
-                      className={menuItemClass(pathname === '/reroute')}
-                    >
-                      Reroute
-                    </Link>
+                    {experimental && (
+                      <Link
+                        href="/reroute"
+                        onClick={() => setShowMoreMenu(false)}
+                        className={menuItemClass(pathname === '/reroute')}
+                      >
+                        Free Reroutes
+                      </Link>
+                    )}
                     <div className="mx-4 my-1 glass-menu-divider" />
                     <p className="px-4 pt-1 pb-0.5 text-xs text-[var(--menu-text-muted)] uppercase tracking-wide">Regulation</p>
                     <Link
@@ -436,13 +496,15 @@ export default function Header() {
                     >
                       Regulation Design
                     </Link>
-                    <Link
-                      href="/flows"
-                      onClick={() => setShowMoreMenu(false)}
-                      className={menuItemClass(Boolean(pathname?.startsWith('/flows')))}
-                    >
-                      DeepFlow
-                    </Link>
+                    {experimental && (
+                      <Link
+                        href="/flows"
+                        onClick={() => setShowMoreMenu(false)}
+                        className={menuItemClass(Boolean(pathname?.startsWith('/flows')))}
+                      >
+                        DeepFlow
+                      </Link>
+                    )}
                     <div className="mx-4 my-1 glass-menu-divider" />
                     <p className="px-4 pt-1 pb-0.5 text-xs text-[var(--menu-text-muted)] uppercase tracking-wide">Analytics</p>
                     <Link
@@ -459,13 +521,15 @@ export default function Header() {
                     >
                       Compare Regulations Plans
                     </Link>
-                    <Link
-                      href="/solution-comparison"
-                      onClick={() => setShowMoreMenu(false)}
-                      className={menuItemClass(Boolean(pathname?.includes('/solution-comparison')))}
-                    >
-                      Compare DeepFlow Plans
-                    </Link>
+                    {experimental && (
+                      <Link
+                        href="/solution-comparison"
+                        onClick={() => setShowMoreMenu(false)}
+                        className={menuItemClass(Boolean(pathname?.includes('/solution-comparison')))}
+                      >
+                        Compare DeepFlow Plans
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>

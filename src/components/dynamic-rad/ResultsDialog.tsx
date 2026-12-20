@@ -1,7 +1,7 @@
 "use client";
 
-import { Activity, Layers, RefreshCw, Route, Ruler, TrendingDown, TrendingUp, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { Activity, Gauge, Layers, RefreshCw, Route, Ruler, TrendingDown, TrendingUp, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import ModalDialog from "@/components/ModalDialog";
 import ResultDistance from "@/components/dynamic-rad/ResultDistance";
@@ -22,23 +22,30 @@ type Props = {
   routes: { before: Trajectory[]; after: Trajectory[] };
   callsigns: Map<string, string>;
   onShowFlight: (flightId: string) => void;
+  /** What was computed, when it is not rule edits: `title` e.g. "Effect of the scenarios", `what` names them one by one. */
+  title?: string;
+  what?: string;
+  /**
+   * The demand of the traffic volumes, before and after (`TvDemandEffect`). With it the third view is "Demand": the
+   * traffic volumes first, and the collapsed sectors on a switch. Without it the third view is the sectors.
+   */
+  volumes?: ReactNode;
 };
 
-type Tab = "routes" | "distance" | "sectors";
-
 /** What an edit did: to the routes, to the distance that the flights fly, and to the complexity of every sector. */
-export default function ResultsDialog({ open, onClose, result, error, onRetry, routes, callsigns, onShowFlight }: Props) {
-  const [tab, setTab] = useState<Tab>("routes");
+export default function ResultsDialog({ open, onClose, result, error, onRetry, routes, callsigns, onShowFlight, title = "Effect of the edits", what, volumes }: Props) {
+  const [tab, setTab] = useState<"routes" | "distance" | "demand">("routes");
+  const [demandBy, setDemandBy] = useState<"volumes" | "sectors">("volumes");
   const meta = result?.meta;
   const extra = meta ? (meta.flown_delta_nm ?? meta.distance_delta_nm) : 0;
   return (
     <ModalDialog
       open={open}
       onClose={onClose}
-      title={meta ? `Effect of the edits${meta.label ? `: ${meta.label}` : ""}` : "Effect of the edits"}
+      title={meta?.label ? `${title}: ${meta.label}` : title}
       description={
         meta &&
-        `${meta.edits.map((edit) => `${edit.rule_id} (${EDIT_LABELS[edit.op].toLowerCase()})`).join(", ")}. Compared with the base plan for the traffic of ${meta.traffic_day}.`
+        `${what ?? meta.edits.map((edit) => `${edit.rule_id} (${EDIT_LABELS[edit.op].toLowerCase()})`).join(", ")}. Compared with the base plan for the traffic of ${meta.traffic_day}.`
       }
       width="w-[min(1560px,97vw)]"
       height="h-[94vh]"
@@ -90,13 +97,27 @@ export default function ResultsDialog({ open, onClose, result, error, onRetry, r
                 options={[
                   { value: "routes", label: "Routes and flights", icon: Route },
                   { value: "distance", label: "Flown distance", icon: Ruler },
-                  { value: "sectors", label: "Airspace complexity", icon: Activity },
+                  volumes ? { value: "demand", label: "Demand", icon: Gauge } : { value: "demand", label: "Airspace complexity", icon: Activity },
                 ]}
               />
             </div>
             {tab === "routes" && <ResultRoutes key={meta.plan} result={result} routes={routes} callsigns={callsigns} onShowFlight={onShowFlight} />}
             {tab === "distance" && <ResultDistance key={meta.plan} result={result} callsigns={callsigns} />}
-            {tab === "sectors" && <ResultSectors key={meta.plan} result={result} />}
+            {tab === "demand" && volumes && (
+              <div className="w-[26rem] max-w-full">
+                <Segmented
+                  label="Demand by"
+                  value={demandBy}
+                  onChange={setDemandBy}
+                  options={[
+                    { value: "volumes", label: "Traffic volumes", icon: Gauge },
+                    { value: "sectors", label: "Airspace sectors", icon: Layers },
+                  ]}
+                />
+              </div>
+            )}
+            {tab === "demand" && volumes && demandBy === "volumes" && volumes}
+            {tab === "demand" && (!volumes || demandBy === "sectors") && <ResultSectors key={meta.plan} result={result} />}
           </>
         )}
       </div>

@@ -7,6 +7,7 @@ import { useSimStore } from "@/components/useSimStore";
 import { fetchResourceContext, fetchResourceStateHistory } from "@/lib/resourceContextClient";
 import { isResourceDateReady } from "@/lib/resourceDates";
 import { buildResourceStateSyncPayload, validateResourceStateBundleDate } from "@/lib/resourceStates";
+import { takeServerTraffic } from "@/lib/serverTraffic";
 
 type UseResourceDateGuardOptions = {
   allowMissingResourceDate?: boolean;
@@ -75,6 +76,7 @@ export function useResourceDateGuard(options: UseResourceDateGuardOptions = {}) 
           router.replace("/select-date?reason=out_of_sync");
           return;
         }
+        takeServerTraffic(context);
 
         setResourceStateLoading(true);
         try {

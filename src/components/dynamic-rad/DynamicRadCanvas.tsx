@@ -18,14 +18,23 @@ import { syncFlightLevelLabelLayer } from "@/lib/flightLineLabelLayer";
 import { applyFlightLineLabelVisibility, setFlightLineLabelFilters } from "@/lib/flightLineLabels";
 import { getFlightLineVisibilitySnapshot } from "@/lib/flightVisibility";
 import { createMapStyle } from "@/lib/mapStyle";
-import type { Trajectory } from "@/lib/models";
+import type { SectorFeatureProps, Trajectory } from "@/lib/models";
 import { shapePictures, SHAPE_PIXEL_RATIO } from "@/lib/ruleShapeImages";
 import { shapeLayers, type LegendKey, type RuleShape } from "@/lib/ruleShapes";
 import {
   addTrafficVolumeLayers,
   addTrafficVolumeSources,
   applyTrafficVolumeFilters,
+  applyTrafficVolumeHighlightList,
+  applyTrafficVolumeHotspots,
+  applyTrafficVolumeHover,
   applyTrafficVolumeVisibility,
+  buildTrafficVolumeSources,
+  getTrafficVolumeCenter,
+  getTrafficVolumeCenterFromMap,
+  setActiveAirspaceSources,
+  TRAFFIC_VOLUME_LAYER_IDS,
+  TRAFFIC_VOLUME_SOURCE_ID,
 } from "@/lib/trafficVolumeLayers";
 import { buildTrajectoryLineFeatureCollection } from "@/lib/trajectoryRender";
 import { loadWaypoints } from "@/lib/waypoints";
@@ -54,6 +63,9 @@ const NO_ROLES: ReadonlySet<LegendKey> = new Set();
 export const ALWAYS_DRAWN = 300;
 const NO_FLIGHTS: Trajectory[] = [];
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+type AirspaceSources = ReturnType<typeof buildTrafficVolumeSources>;
+// where a traffic volume or a sector answers to the pointer, as on the Monitoring map
+const VOLUME_HIT = [TRAFFIC_VOLUME_LAYER_IDS.label, TRAFFIC_VOLUME_LAYER_IDS.pointLabel, TRAFFIC_VOLUME_LAYER_IDS.point];
 
 type Props = {
   /** The routes of the plan that is shown. */
@@ -80,6 +92,11 @@ type Props = {
   showShapeNames?: boolean;
   /** The map moves to these bounds (west, south, east, north) when `key` changes. */
   focus?: { key: string; bounds: [number, number, number, number] } | null;
+  /**
+   * A click on a traffic volume or a sector selects it (the Airspace Information panel then shows it), and the hotspots
+   * of the store are drawn. Without it the map shows the collapsed sectors only, as before.
+   */
+  airspacePanels?: boolean;
   onReady?: () => void;
 };
 
@@ -99,12 +116,18 @@ export default function DynamicRadCanvas({
   hiddenRoles = NO_ROLES,
   showShapeNames = true,
   focus = null,
+  airspacePanels = false,
   onReady,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const tracksRef = useRef<Trajectory[]>(tracks);
   const openRangesRef = useRef(0);
+  const tvSourcesRef = useRef<AirspaceSources | null>(null);
+  const csSourcesRef = useRef<AirspaceSources | null>(null);
+  const panelsRef = useRef(airspacePanels);
+  panelsRef.current = airspacePanels;
+  const [hoveredVolume, setHoveredVolume] = useState<string | null>(null);
   const callbacks = useRef({ onSelect, onReady });
   const [ready, setReady] = useState(false);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -120,6 +143,13 @@ export default function DynamicRadCanvas({
   const flLower = useSimStore((s) => s.flLowerBound);
   const flUpper = useSimStore((s) => s.flUpperBound);
   const showTrafficVolumes = useSimStore((s) => s.showTrafficVolumes);
+  // without the panels the map keeps to the collapsed sectors, whatever another page left in the store
+  const storeMode = useSimStore((s) => s.airspaceDisplayMode);
+  const mode = airspacePanels ? storeMode : "es";
+  const selectedVolumes = useSimStore((s) => s.selectedTrafficVolumes);
+  const selectedSector = useSimStore((s) => s.selectedCollapsedSector);
+  const hotspots = useSimStore((s) => s.hotspots);
+  const showHotspots = useSimStore((s) => s.showHotspots);
   const showWaypoints = useSimStore((s) => s.showWaypoints);
   const showCallsigns = useSimStore((s) => s.showCallsigns);
   const showFlightLines = useSimStore((s) => s.showFlightLines);
@@ -153,7 +183,8 @@ export default function DynamicRadCanvas({
     );
 
     map.on("load", async () => {
-      const [sectors, waypoints, plane] = await Promise.all([
+      const [volumes, sectors, waypoints, plane] = await Promise.all([
+        loadSectors(paths.airspaceGeojson).catch(() => null),
         loadSectors(paths.collapsedSectorsGeojson).catch(() => null),
         loadWaypoints([-12, 33, 32, 66]).catch(() => null),
         loadImage("/plane.svg").catch(() => null),
@@ -161,7 +192,8 @@ export default function DynamicRadCanvas({
       if (!guard.isActive()) return;
       const normalized = sectors ? normalizeCollapsedSectors(sectors) : null;
       openRangesRef.current = normalized?.maxOpenRangeCount ?? 0;
-      addTrafficVolumeSources(map, normalized?.collection ?? EMPTY);
+      csSourcesRef.current = normalized ? buildTrafficVolumeSources(normalized.collection) : null;
+      tvSourcesRef.current = addTrafficVolumeSources(map, volumes ?? EMPTY);
       addTrafficVolumeLayers(map, theme, { pointLabelMinZoom: 24 });
       addFlightLayers(map, plane);
       addWaypointLayers(map, waypoints ?? EMPTY);
@@ -172,6 +204,8 @@ export default function DynamicRadCanvas({
 
       const openFlight = (event: maplibregl.MapLayerMouseEvent) => {
         if (map.queryRenderedFeatures(event.point, { layers: [CIRCLES] }).length) return; // the circle on top was meant
+        // the name of a traffic volume or a sector was meant: lines of the day's traffic run under nearly every name
+        if (panelsRef.current && map.queryRenderedFeatures(event.point, { layers: VOLUME_HIT }).length) return;
         const id = String(event.features?.[0]?.properties?.flightId ?? "");
         const found = tracksRef.current.find((track) => track.flightId === id);
         if (!found) return;
@@ -200,6 +234,35 @@ export default function DynamicRadCanvas({
         const id = String(event.features?.[0]?.properties?.id ?? "");
         if (id) callbacks.current.onSelect(id);
       });
+      // a traffic volume or a sector: under the pointer it is brought out, a click selects it
+      const volumeOf = (event: maplibregl.MapLayerMouseEvent) => {
+        const found = event.features?.[0]?.properties;
+        const id = found?.traffic_volume_id ?? found?.label;
+        return id == null ? null : String(id);
+      };
+      const selectVolume = (event: maplibregl.MapLayerMouseEvent) => {
+        if (!panelsRef.current) return;
+        if (map.queryRenderedFeatures(event.point, { layers: [CIRCLES] }).length) return; // the circle on top was meant
+        const id = volumeOf(event);
+        if (!id) return;
+        const data = { properties: event.features?.[0]?.properties as unknown as SectorFeatureProps };
+        const sim = useSimStore.getState();
+        if (sim.airspaceDisplayMode === "es") sim.setSelectedCollapsedSector(id, data);
+        else sim.toggleSelectedTrafficVolumeWithMode(id, volumeData(map, id) ?? data, event.originalEvent.ctrlKey || event.originalEvent.metaKey ? "or" : "and");
+      };
+      for (const layer of VOLUME_HIT) {
+        map.on("click", layer, selectVolume);
+        map.on("mouseenter", layer, (event) => {
+          if (!panelsRef.current) return;
+          map.getCanvas().style.cursor = "pointer";
+          setHoveredVolume(volumeOf(event));
+        });
+        map.on("mouseleave", layer, () => {
+          if (!panelsRef.current) return;
+          map.getCanvas().style.cursor = "";
+          setHoveredVolume(null);
+        });
+      }
       // what a part of a drawn rule is, under the pointer
       map.on("mousemove", (event) => {
         if (!shapeCount.current) return;
@@ -379,20 +442,75 @@ export default function DynamicRadCanvas({
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
+    const volumes = tvSourcesRef.current;
+    if (!volumes) return;
+    const shown = setActiveAirspaceSources(map, mode, volumes, csSourcesRef.current);
+    setHoveredVolume(null);
+    if (!panelsRef.current) return;
+    // a volume and a sector are not the same thing: what was selected in the other view goes
+    const sim = useSimStore.getState();
+    if (shown === "es" && sim.selectedTrafficVolumes.length) sim.clearSelectedTrafficVolumes();
+    if (shown === "tv" && sim.selectedCollapsedSector) sim.setSelectedCollapsedSector(null);
+  }, [mode, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
     applyTrafficVolumeVisibility(map, showTrafficVolumes);
     applyTrafficVolumeFilters(
       map,
       getAirspaceDisplayFilter({
-        mode: "es",
+        mode: mode === "es" && csSourcesRef.current ? "es" : "tv",
         flLowerBound: flLower,
         flUpperBound: flUpper,
         currentTrafficVolumeBin: getHourBin(minute * 60),
         currentMinuteOfDay: minute,
         csOpenRangeCount: openRangesRef.current,
-        tvCapacityRangeCount: 0,
+        tvCapacityRangeCount: tvSourcesRef.current?.maxCapacityRangeCount ?? 0,
       }),
     );
-  }, [flLower, flUpper, minute, ready, showTrafficVolumes]);
+  }, [flLower, flUpper, minute, mode, ready, showTrafficVolumes]);
+
+  // -- the selected volume or sector, the one under the pointer, and the hotspots ---------------------------------------------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    applyTrafficVolumeHighlightList(map, !airspacePanels ? [] : mode === "es" ? (selectedSector ? [selectedSector] : []) : selectedVolumes);
+  }, [airspacePanels, mode, ready, selectedSector, selectedVolumes]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (ready && map) applyTrafficVolumeHover(map, hoveredVolume);
+  }, [hoveredVolume, ready]);
+
+  const hotBin = Math.floor(minute / 15); // a hotspot is one quarter of an hour
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const active = airspacePanels && mode === "tv" ? useSimStore.getState().getActiveHotspots() : [];
+    applyTrafficVolumeHotspots(map, active, flLower, flUpper, true);
+  }, [airspacePanels, flLower, flUpper, hotBin, hotspots, mode, ready, showHotspots]);
+
+  // a row of the hotspot list, or the search box of the header: move to the volume (the panel selected it already)
+  useEffect(() => {
+    const handle = (event: Event) => {
+      const map = mapRef.current;
+      const detail = (event as CustomEvent<{ trafficVolume?: GeoJSON.Feature; trafficVolumeId?: string; selectionApplied?: boolean }>).detail ?? {};
+      const id = String(detail.trafficVolume?.properties?.traffic_volume_id ?? detail.trafficVolumeId ?? "");
+      if (!map || !id || !panelsRef.current) return;
+      const sim = useSimStore.getState();
+      if (!detail.selectionApplied) {
+        if (sim.airspaceDisplayMode === "es") sim.setSelectedCollapsedSector(id, volumeData(map, id));
+        else sim.appendSelectedTrafficVolume(id, volumeData(map, id));
+      } else if (sim.airspaceDisplayMode === "es") {
+        sim.setAirspaceDisplayMode("tv"); // a hotspot is a traffic volume: the map goes to the volumes
+      }
+      const center = detail.trafficVolume?.geometry ? getTrafficVolumeCenter(detail.trafficVolume.geometry) : getTrafficVolumeCenterFromMap(map, id);
+      if (center) map.flyTo({ center, zoom: Math.max(map.getZoom(), 7), duration: 1500 });
+    };
+    window.addEventListener("traffic-volume-search-select", handle);
+    return () => window.removeEventListener("traffic-volume-search-select", handle);
+  }, []);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -461,6 +579,12 @@ export default function DynamicRadCanvas({
 }
 
 // -- layers ---------------------------------------------------------------------------------------------------------------
+/** The properties of a traffic volume or a sector of the map, as the selection of the store keeps them. */
+function volumeData(map: maplibregl.Map, id: string): { properties: SectorFeatureProps } | null {
+  const found = map.querySourceFeatures(TRAFFIC_VOLUME_SOURCE_ID, { filter: ["==", "traffic_volume_id", id] })[0];
+  return found ? { properties: found.properties as unknown as SectorFeatureProps } : null;
+}
+
 function setData(map: maplibregl.Map, source: string, data: GeoJSON.FeatureCollection) {
   (map.getSource(source) as GeoJSONSource | undefined)?.setData(data);
 }

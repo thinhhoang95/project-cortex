@@ -1290,10 +1290,14 @@ export const useSimStore = create(persist<State, [], [], Pick<State, 'user' | 'r
   setRegulationPreviewActive: (active) => set({ regulationPreviewActive: active }),
   fetchHotspots: async (threshold: number = 0.0) => {
     const requestEpoch = get().resourceStateEpoch;
+    const { trafficSourceKey, trafficUrl } = await import("@/lib/trafficSource");
+    // the traffic can be that of a stored plan (planner routes); an answer for another traffic is dropped
+    const requestSource = trafficSourceKey();
+    const stale = () => get().resourceStateEpoch !== requestEpoch || trafficSourceKey() !== requestSource;
     set({ hotspotsLoading: true });
     try {
       const { authFetch } = await import("@/lib/auth");
-      const response = await authFetch(`/api/hotspot?threshold=${threshold}`);
+      const response = await authFetch(trafficUrl(`/api/hotspot?threshold=${threshold}`));
       if (!response.ok) {
         throw new Error(`Failed to fetch hotspots: ${response.statusText}`);
       }
@@ -1304,7 +1308,7 @@ export const useSimStore = create(persist<State, [], [], Pick<State, 'user' | 'r
         console.warn('Hotspot API warning:', data.error);
       }
 
-      if (get().resourceStateEpoch !== requestEpoch) {
+      if (stale()) {
         return;
       }
 
@@ -1320,12 +1324,12 @@ export const useSimStore = create(persist<State, [], [], Pick<State, 'user' | 'r
       });
     } catch (error) {
       console.error('Error fetching hotspots:', error);
-      if (get().resourceStateEpoch !== requestEpoch) {
+      if (stale()) {
         return;
       }
       set({ rawHotspots: [], hotspots: [], hotspotsMetadata: null });
     } finally {
-      if (get().resourceStateEpoch === requestEpoch) {
+      if (!stale()) {
         set({ hotspotsLoading: false });
       }
     }

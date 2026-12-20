@@ -35,11 +35,29 @@ type Props = {
   /** The plan that was already computed with exactly these edits. */
   existing: string | null;
   onOpenExisting: () => void;
+  /** The words of another page that computes plans, e.g. the reroute scenarios. */
+  words?: Partial<ComputeWords>;
+  /** How a rule is named in the lists, e.g. the scenario behind the rule that switches it on. */
+  ruleName?: (ruleId: string) => string;
 };
+
+export type ComputeWords = {
+  /** What is computed: "the edits". */
+  changes: string;
+  /** One of them, as the table names it: "Rule". */
+  one: string;
+  labelExample: string;
+  /** Label of the field for the name of the computed plan. */
+  nameLabel: string;
+};
+
+const WORDS: ComputeWords = { changes: "the edits", one: "Rule", labelExample: "e.g. without-KIFMI", nameLabel: "Name of this scenario (optional)" };
+const sameName = (ruleId: string) => ruleId;
 
 /** Affected flights first, then the go-ahead, then the progress of the computation. */
 export default function ComputeDialog(props: Props) {
-  const { open, onClose, preview, compute, totalFlights, existing, onOpenExisting } = props;
+  const { open, onClose, preview, compute, totalFlights, existing, onOpenExisting, ruleName = sameName } = props;
+  const words = { ...WORDS, ...props.words };
   const [label, setLabel] = useState("");
   const running = compute.job?.status === "queued" || compute.job?.status === "running";
   const result = preview.job?.status === "done" ? preview.job.result : null;
@@ -74,11 +92,11 @@ export default function ComputeDialog(props: Props) {
         {compute.error && <Problem>{compute.error}</Problem>}
         {failed && failed === compute.job && <Problem>{failed.error ?? "The computation failed."}</Problem>}
         {compute.job?.status === "cancelled" && <Notes items={["The computation was stopped. Nothing was changed."]} />}
-        <Found result={result} unread={unread} totalFlights={totalFlights} onShowFlights={props.onShowFlights} />
+        <Found result={result} unread={unread} totalFlights={totalFlights} onShowFlights={props.onShowFlights} words={words} ruleName={ruleName} />
         <div className="space-y-3 border-t border-white/15 pt-4">
           {existing ? (
             <div className="flex items-center gap-3">
-              <p className="flex-1 text-sm">These edits have already been computed.</p>
+              <p className="flex-1 text-sm">This has already been computed.</p>
               <button type="button" className={PRIMARY} onClick={onOpenExisting}>
                 <ChartColumn aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 Open the results
@@ -87,11 +105,11 @@ export default function ComputeDialog(props: Props) {
           ) : unread.length > 0 ? (
             <div className="flex items-center gap-3">
               <p className="flex-1 text-sm">
-                Correct {unread.map((rule) => rule.rule_id).join(", ")} or turn {unread.length === 1 ? "it" : "them"} off before computing.
+                Correct {unread.map((rule) => ruleName(rule.rule_id)).join(", ")} or turn {unread.length === 1 ? "it" : "them"} off before computing.
               </p>
               <button type="button" className={PRIMARY} onClick={onClose}>
                 <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                Back to the edits
+                Back to {words.changes}
               </button>
             </div>
           ) : result.affected === 0 ? (
@@ -106,14 +124,14 @@ export default function ComputeDialog(props: Props) {
             >
               <div className="flex-1">
                 <label htmlFor="rad-label" className="mb-1 block text-xs font-medium text-white/80">
-                  Name of this scenario (optional)
+                  {words.nameLabel}
                 </label>
                 <input
                   id="rad-label"
                   value={label}
                   maxLength={40}
                   onChange={(event) => setLabel(event.target.value)}
-                  placeholder="e.g. without-KIFMI"
+                  placeholder={words.labelExample}
                   className={FIELD}
                 />
               </div>
@@ -132,11 +150,11 @@ export default function ComputeDialog(props: Props) {
     <ModalDialog
       open={open}
       onClose={onClose}
-      title={running ? "Computing the edits" : "Affected flights"}
+      title={running ? `Computing ${words.changes}` : "Affected flights"}
       description={
         running
           ? "Only the affected flights are planned again. All others keep their route."
-          : "The flights that the active edits can change. Only these are planned again."
+          : `The flights that ${words.changes} can change. Only these are planned again.`
       }
       width="w-[min(860px,95vw)]"
       height="h-auto max-h-[90vh]"
@@ -151,11 +169,15 @@ function Found({
   unread,
   totalFlights,
   onShowFlights,
+  words,
+  ruleName,
 }: {
   result: PreviewResult;
   unread: PreviewRule[];
   totalFlights: number | null;
   onShowFlights: (flightIds: string[]) => void;
+  words: ComputeWords;
+  ruleName: (ruleId: string) => string;
 }) {
   const [text, setText] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -173,8 +195,8 @@ function Found({
     // every flight counts as affected by a rule nobody can read; the number would only mislead
     return (
       <>
-        <p className="text-sm">The affected flights can be counted once the planner understands every active edit.</p>
-        <Notes items={unread.map((rule) => `The planner does not understand ${rule.rule_id} as it is written${reasons(rule)}.`)} />
+        <p className="text-sm">The affected flights can be counted once the planner understands all of {words.changes}.</p>
+        <Notes items={unread.map((rule) => `The planner does not understand ${ruleName(rule.rule_id)} as it is written${reasons(rule)}.`)} />
       </>
     );
   }
@@ -210,14 +232,14 @@ function Found({
       )}
       <Notes
         items={[
-          ...halfRead.map((rule) => `The planner does not understand every row of ${rule.rule_id}${reasons(rule)}. It leaves those rows out.`),
+          ...halfRead.map((rule) => `The planner does not understand every row of ${ruleName(rule.rule_id)}${reasons(rule)}. It leaves those rows out.`),
           ...result.warnings,
         ]}
       />
       <table className="w-full text-left text-xs">
         <thead className={MUTED}>
           <tr>
-            <th className="py-1 pr-3 font-medium">Rule</th>
+            <th className="py-1 pr-3 font-medium">{words.one}</th>
             <th className="py-1 pr-3 font-medium">Annex</th>
             <th className="py-1 pr-3 font-medium">Edit</th>
             <th className="py-1 font-medium">How the planner reads it</th>
@@ -226,7 +248,7 @@ function Found({
         <tbody>
           {result.rules.map((rule) => (
             <tr key={`${rule.annex}|${rule.rule_id}`} className="border-t border-white/10 align-top">
-              <td className="py-1.5 pr-3 font-mono">{rule.rule_id}</td>
+              <td className="py-1.5 pr-3 font-mono">{ruleName(rule.rule_id)}</td>
               <td className="py-1.5 pr-3">{rule.annex}</td>
               <td className="py-1.5 pr-3">{STATE_LABELS[rule.state]}</td>
               <td className="py-1.5">{readingOf(rule)}</td>
@@ -258,7 +280,7 @@ function Found({
                       <td className="px-2 py-1">{flight.destination}</td>
                       <td className="px-2 py-1 tabular-nums">{clock(flight.eobt)}</td>
                       <td className="px-2 py-1 tabular-nums">{flight.cost_nm === null ? "none found" : `${formatNm(flight.cost_nm)} NM`}</td>
-                      <td className="px-2 py-1 font-mono">{flight.rules.join(", ")}</td>
+                      <td className="px-2 py-1 font-mono">{flight.rules.map(ruleName).join(", ")}</td>
                     </tr>
                   ))}
                 </tbody>

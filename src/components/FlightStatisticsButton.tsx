@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import FlightStatisticsDialog from "@/components/FlightStatisticsDialog";
+import { useTrafficSourceStore } from "@/lib/trafficSource";
 
 type FlightIdentifier = string | number | null | undefined;
 
@@ -29,6 +30,9 @@ export default function FlightStatisticsButton({
   sourceTrafficVolumeId,
 }: FlightStatisticsButtonProps) {
   const [open, setOpen] = useState(false);
+  // The statistics are counted on the filed traffic of the day. Where the panels show the planner routes of a stored
+  // plan (Dynamic RAD, Reroute Scenarios) they would be about other routes, so the button is left out there.
+  const plannerRoutes = useTrafficSourceStore((state) => state.plan !== null);
 
   const normalizedFlightIds = useMemo(() => {
     if (!flightIds) return [] as string[];
@@ -50,6 +54,7 @@ export default function FlightStatisticsButton({
   const baseButtonClasses =
     "h-6 w-6 p-0 rounded border border-white/10 text-white/90 flex items-center justify-center hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed";
 
+  if (plannerRoutes) return null;
   return (
     <>
       <button

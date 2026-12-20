@@ -1,7 +1,7 @@
 "use client";
 
 import { Ban, ListChecks, LoaderCircle, Minus, Pencil, Plus, RotateCcw, ShoppingBasket, ToggleLeft, ToggleRight, Trash2, Undo2, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { FlightsButton } from "@/components/dynamic-rad/flightMarks";
 import { RuleShapeButton } from "@/components/dynamic-rad/ruleShapeMarks";
@@ -24,6 +24,8 @@ type Props = {
   onClear: () => void;
   /** Puts the basket back to the edits of the plan on the map; null when there is nothing to go back to. */
   onReset: (() => void) | null;
+  /** The other changes of the draft on the map (reroute scenarios), which stay in the next draft. */
+  kept?: ReactNode;
   onCheck: () => void;
   /** Set while a computation runs. */
   running: string | null;
@@ -32,7 +34,7 @@ type Props = {
 
 /** The rule edits that are computed together. */
 export default function EditBasketPanel(props: Props) {
-  const { plan, items, annexes, minimized, onMinimize, onToggle, onToggleAll, onDelete, onEdit, onClear, onReset, onCheck, running, onShowRun } = props;
+  const { plan, items, annexes, minimized, onMinimize, onToggle, onToggleAll, onDelete, onEdit, onClear, onReset, kept, onCheck, running, onShowRun } = props;
   const [asking, setAsking] = useState(false);
   const active = items.filter((item) => item.enabled).length;
   const ToggleIcon = active < items.length ? ToggleRight : ToggleLeft;
@@ -125,6 +127,7 @@ export default function EditBasketPanel(props: Props) {
           )}
         </div>
       )}
+      {kept}
       <button type="button" className={`${PRIMARY} mt-3 w-full`} onClick={running ? onShowRun : onCheck} disabled={!running && !active}>
         {running ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <ListChecks aria-hidden="true" className="h-4 w-4" />}
         {running ? <Waiting>{`Computing: ${running}`}</Waiting> : "Check affected flights"}

@@ -22,6 +22,7 @@ import { simulateRegulationPlan } from "@/lib/regulationPlanSimulation";
 import { buildFlightIdIndex, buildUniqueCallsignIndex } from "@/lib/flightIdentity";
 import { normalizeRegulationContext } from "@/lib/regulationTargets";
 import PerAccDelayAttributionPanel from "@/components/PerAccDelayAttributionPanel";
+import RegulationComplexity from "@/components/regulation/RegulationComplexity";
 import { normalizePerAccAttribMode } from "@/lib/perAccAttribution";
 import {
   ResponsiveContainer,
@@ -1272,6 +1273,9 @@ export default function RegulationResults({ open, result, onClose }: RegulationR
             );
           })()}
         </div>
+
+        {/* The nine complexity counts of the sectors, before and after: as in the Dynamic RAD and Reroute Scenarios results */}
+        <RegulationComplexity delays={result.delays_by_flight} />
 
         <PerAccDelayAttributionPanel
           perAccAttrib={result?.per_acc_attrib}

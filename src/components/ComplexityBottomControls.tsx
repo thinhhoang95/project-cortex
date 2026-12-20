@@ -10,8 +10,11 @@ import {
 } from "@/components/useBottomControlsAutoPosition";
 import { useSimStore } from "@/components/useSimStore";
 
-/** `below` is shown under the clock and the view options, and goes away with them. */
-export default function ComplexityBottomControls({ below }: { below?: ReactNode } = {}) {
+/**
+ * `below` is shown under the clock and the view options, and goes away with them. With `airspaceToggle` the map can be
+ * switched between traffic volumes and collapsed sectors; without it, it stays on the collapsed sectors.
+ */
+export default function ComplexityBottomControls({ below, airspaceToggle = false }: { below?: ReactNode; airspaceToggle?: boolean } = {}) {
   const viewOptionsMinimized = useSimStore((state) => state.viewOptionsMinimized);
   const setViewOptionsMinimized = useSimStore((state) => state.setViewOptionsMinimized);
   const { anchorRef, offsetX } = useBottomControlsAutoPosition();
@@ -31,7 +34,7 @@ export default function ComplexityBottomControls({ below }: { below?: ReactNode 
           }`}
         >
           <ResourceStateHistoryControl embedded />
-          <ViewOptionsControl embedded lockedAirspaceDisplayMode="es" />
+          {airspaceToggle ? <ViewOptionsControl embedded showAirspaceDisplayToggle /> : <ViewOptionsControl embedded lockedAirspaceDisplayMode="es" />}
           {below}
         </div>
       </div>

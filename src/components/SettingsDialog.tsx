@@ -7,6 +7,7 @@ import Select from "@/components/Select";
 import GlobalTVBasket from "@/components/GlobalTVBasket";
 import ModalDialog from "@/components/ModalDialog";
 import { useGlobalTVBasketStore } from "@/components/useGlobalTVBasketStore";
+import { useExperimentalFeatures, useExperimentalFeaturesStore } from "@/components/useExperimentalFeaturesStore";
 import { useHotspotSettingsStore } from "@/components/useHotspotSettingsStore";
 import { useSimStore } from "@/components/useSimStore";
 import { useThemeStore } from "@/components/useThemeStore";
@@ -120,6 +121,8 @@ export default function SettingsDialog({
 }: SettingsDialogProps) {
   const preference = useThemeStore((state) => state.preference);
   const setTheme = useThemeStore((state) => state.setTheme);
+  const { enabled: experimentalFeatures } = useExperimentalFeatures();
+  const setExperimentalFeatures = useExperimentalFeaturesStore((state) => state.setEnabled);
   const settings = useHotspotSettingsStore((state) => state.settings);
   const setSettings = useHotspotSettingsStore((state) => state.setSettings);
   const reapplyHotspotSettings = useSimStore((state) => state.reapplyHotspotSettings);
@@ -533,6 +536,40 @@ export default function SettingsDialog({
                 </div>
                 {overrideError && <p className="mt-2 text-xs text-red-300">{overrideError}</p>}
               </div>
+            </div>
+          </section>
+
+          <div className="my-7 border-t border-white/10" />
+
+          <section>
+            <div className="flex items-start justify-between gap-6">
+              <div>
+                <h2 className="text-base font-semibold">Experimental Features</h2>
+                <p className="mt-1 max-w-xl text-xs leading-5 text-[var(--panel-text-muted)]">
+                  Show the older and unfinished pages: Prediction, RAD Library, Complexity, Free Reroutes, Regulation Rate
+                  Tuning (DeepFlow) and Compare DeepFlow Plans. Off by default; Dynamic RAD, Reroute Scenarios and
+                  Regulation Design are always available.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={experimentalFeatures}
+                aria-label="Experimental Features"
+                onClick={() => setExperimentalFeatures(!experimentalFeatures)}
+                className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full border transition ${
+                  experimentalFeatures
+                    ? "border-blue-400/60 bg-blue-500/60"
+                    : "border-white/20 bg-white/10"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 rounded-full bg-white shadow transition-all ${
+                    experimentalFeatures ? "left-[1.375rem]" : "left-0.5"
+                  }`}
+                  style={{ width: "1.125rem", height: "1.125rem" }}
+                />
+              </button>
             </div>
           </section>
             </>

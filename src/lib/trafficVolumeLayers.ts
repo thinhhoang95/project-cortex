@@ -208,6 +208,24 @@ export function addTrafficVolumeSources(
   return { sectors, centroids, maxCapacityRangeCount };
 }
 
+/**
+ * Show traffic volumes (`tv`) or collapsed sectors (`es`) in the sources that `addTrafficVolumeSources` made. Returns the
+ * mode that is shown: traffic volumes when there are no collapsed sectors.
+ */
+export function setActiveAirspaceSources(
+  map: maplibregl.Map,
+  mode: "tv" | "es",
+  tvSources: { sectors: GeoJSON.FeatureCollection; centroids: GeoJSON.FeatureCollection },
+  esSources: { sectors: GeoJSON.FeatureCollection; centroids: GeoJSON.FeatureCollection } | null,
+): "tv" | "es" {
+  const shown = mode === "es" && esSources ? "es" : "tv";
+  const sources = shown === "es" && esSources ? esSources : tvSources;
+  (map.getSource(TRAFFIC_VOLUME_SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(sources.sectors);
+  (map.getSource(TRAFFIC_VOLUME_CENTROIDS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(sources.centroids);
+  (map as any).__sectors = sources.sectors;
+  return shown;
+}
+
 export type TrafficVolumeLayerOptions = {
   pointLabelMinZoom?: number;
 };

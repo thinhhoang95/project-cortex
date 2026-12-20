@@ -10,6 +10,8 @@ import RegulationFlightListLeftPanel2 from "@/components/RegulationFlightListLef
 import RegulationPanel from "@/components/RegulationPanel";
 import RegulationPlanPanel from "@/components/RegulationPlanPanel";
 import RegulationProposalPanel from "@/components/RegulationProposalPanel";
+import RegulationTrafficPanel from "@/components/regulation/RegulationTrafficPanel";
+import { useServerTraffic } from "@/lib/serverTraffic";
 import BottomControlsGroup from "@/components/BottomControlsGroup";
 import Header from "@/components/Header";
 import StateResetOnPageLoad from "@/components/StateResetOnPageLoad";
@@ -35,6 +37,8 @@ export default function RegulationsPage() {
     kind?: 'info' | 'warning';
   } | null>(null);
   const { hydrated, ready, resourceDate, user } = useResourceDateGuard();
+  // The draft whose planner routes the server works on; another traffic is another page
+  const trafficPlan = useServerTraffic((state) => state.plan);
   const regulationRightPaneRef = useRef<HTMLDivElement>(null);
   const proposalPanelRef = useRef<HTMLDivElement>(null);
 
@@ -102,7 +106,7 @@ export default function RegulationsPage() {
   const showRegulationPanel = Boolean(isRegulationPanelOpen && hasSelectedTrafficVolume);
 
   return (
-    <main key={resourceDate ?? "no-resource-date"} className="h-screen w-screen overflow-hidden bg-slate-900 relative">
+    <main key={`${resourceDate ?? "no-resource-date"}|${trafficPlan ?? ""}`} className="h-screen w-screen overflow-hidden bg-slate-900 relative">
       <StateResetOnPageLoad />
       <Header />
       <RegulationCanvas />
@@ -124,6 +128,9 @@ export default function RegulationsPage() {
         style={{ transform: leftPanelsMinimized ? "translateX(calc(-100% - 1.5rem))" : "none" }}
         className={`absolute top-0 left-4 z-40 w-[360px] h-screen min-h-0 overflow-y-auto no-scrollbar flex flex-col gap-4 pt-16 pb-4 pointer-events-none transition-all duration-300 ease-in-out ${leftPanelsMinimized ? "opacity-0" : "opacity-100"}`}
       >
+        <div className="pointer-events-auto">
+          <RegulationTrafficPanel />
+        </div>
         <div className="pointer-events-auto">
           <LeftControl1Regulation embedded />
         </div>

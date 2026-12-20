@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, History, Layers, Play, Sparkles, type LucideIcon } from "lucide-react";
+import { ChartColumn, FolderCog, History, Layers, Play, Sparkles, type LucideIcon } from "lucide-react";
 
 import Select from "@/components/Select";
 import { BUTTON, FLIGHTS_ICON, IconText, JobProgress, MUTED, NM_ICON, PRIMARY, Problem, RULES_ICON, Segmented } from "@/components/dynamic-rad/ui";
@@ -29,17 +29,34 @@ type Props = {
   /** Null while the routes are loading. */
   newRoutes: number | null;
   onResults: () => void;
+  /** Opens the list of all drafts: what is computed for each, rename, remove. */
+  onManage?: () => void;
+  /** The words of another page that shows plans, e.g. the reroute scenarios. */
+  words?: Partial<PlanWords>;
+  /** Without them the panel only chooses the plan: the rule shares are not what the page is about. */
+  showShares?: boolean;
 };
+
+export type PlanWords = {
+  title: string;
+  /** Label of the list of plans. */
+  of: string;
+  /** What was laid over the base plan: "the edits". */
+  changes: string;
+};
+
+const WORDS: PlanWords = { title: "Dynamic RAD", of: "Routes and rule shares of", changes: "the edits" };
 
 /** Which plan the map shows, and how much longer its routes are because of the RAD. */
 export default function PlanPanel(props: Props) {
-  const { status, plan, base, onPlan, side, onSide, totals, baseTotals, prepare, newRoutes, onResults } = props;
+  const { status, plan, base, onPlan, side, onSide, totals, baseTotals, prepare, newRoutes, onResults, onManage, showShares = true } = props;
+  const words = { ...WORDS, ...props.words };
   const bases = status.plans.filter((item) => !item.base && item.attribution);
 
   if (!plan || !base) {
     return (
       <div className="space-y-2 text-sm">
-        <h1 className="text-base font-semibold">Dynamic RAD</h1>
+        <h1 className="text-base font-semibold">{words.title}</h1>
         <p>
           There is no plan of {status.date} with rule shares yet. Make one on the server; a full day takes an hour or more. Then
           reload this page.
@@ -54,32 +71,40 @@ export default function PlanPanel(props: Props) {
     <div className="space-y-3">
       <div>
         <label htmlFor="rad-plan" className={`mb-1 block text-xs ${MUTED}`}>
-          <IconText icon={Layers}>Routes and rule shares of</IconText>
+          <IconText icon={Layers}>{words.of}</IconText>
         </label>
-        <Select id="rad-plan" value={plan.plan} onChange={(event) => onPlan(event.target.value)} className="w-full">
-          {bases.map((item) => (
-            <optgroup key={item.plan} label={item.limit ? "Sample" : "Full day"}>
-              <option value={item.plan}>{planName(item)}</option>
-              {status.plans
-                .filter((edited) => edited.base === item.plan)
-                .map((edited) => (
-                  <option key={edited.plan} value={edited.plan}>
-                    {`\u2514 ${planName(edited)}`}
-                  </option>
-                ))}
-            </optgroup>
-          ))}
-        </Select>
+        <div className="flex items-center gap-1.5">
+          <Select id="rad-plan" value={plan.plan} onChange={(event) => onPlan(event.target.value)} className="min-w-0 flex-1">
+            {bases.map((item) => (
+              <optgroup key={item.plan} label={item.limit ? "Sample" : "Full day"}>
+                <option value={item.plan}>{planName(item)}</option>
+                {status.plans
+                  .filter((edited) => edited.base === item.plan)
+                  .map((edited) => (
+                    <option key={edited.plan} value={edited.plan}>
+                      {`\u2514 ${planName(edited)}`}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </Select>
+          {onManage && (
+            <button type="button" className={`${BUTTON} shrink-0 !px-2`} onClick={onManage} title="All drafts: what is computed, rename, remove">
+              <FolderCog aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              Drafts
+            </button>
+          )}
+        </div>
       </div>
       {plan.base && plan.ready && base.ready && (
         <div className="space-y-2">
           <Segmented
-            label="Before or after the edits"
+            label={`Before or after ${words.changes}`}
             value={side}
             onChange={onSide}
             options={[
-              { value: "before", label: "Before the edits", icon: History },
-              { value: "after", label: "After the edits", icon: Sparkles },
+              { value: "before", label: `Before ${words.changes}`, icon: History },
+              { value: "after", label: `After ${words.changes}`, icon: Sparkles },
             ]}
           />
           <div className="flex items-center gap-2 text-[11px]">
@@ -95,7 +120,7 @@ export default function PlanPanel(props: Props) {
           </div>
         </div>
       )}
-      {totals && (
+      {showShares && totals && (
         <dl className="grid grid-cols-3 gap-2 text-center">
           <Figure
             icon={NM_ICON}
@@ -103,7 +128,7 @@ export default function PlanPanel(props: Props) {
             value={formatNm(totals.gap_nm)}
             note={
               plan.base && side === "after" && baseTotals
-                ? `${formatSigned(totals.gap_nm - baseTotals.gap_nm, formatNm)} by the edits`
+                ? `${formatSigned(totals.gap_nm - baseTotals.gap_nm, formatNm)} by ${words.changes}`
                 : `${totals.gap_pct.toFixed(1)}% of the distance`
             }
           />
@@ -111,7 +136,7 @@ export default function PlanPanel(props: Props) {
           <Figure icon={RULES_ICON} label="Rules with a share" value={formatCount(totals.rules)} note="" />
         </dl>
       )}
-      {totals && (
+      {showShares && totals && (
         <p className={`text-[11px] ${MUTED}`}>
           Extra miles: how much longer the best route is that keeps the RAD than the best one without its rules.
         </p>

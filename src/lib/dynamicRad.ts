@@ -376,13 +376,13 @@ export function readErrorAnswer(payload: unknown, fallback: string): { message: 
 
 type Query = Record<string, string | number | boolean | undefined>;
 
-async function request(path: string, query: Query = {}, body?: unknown, signal?: AbortSignal): Promise<Response> {
+async function request(path: string, query: Query = {}, body?: unknown, signal?: AbortSignal, router = "dynamic_rad"): Promise<Response> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== "") params.set(key, String(value));
   }
   const suffix = params.size ? `?${params}` : "";
-  const response = await authFetch(`/api/dynamic_rad/${path}${suffix}`, {
+  const response = await authFetch(`/api/${router}/${path}${suffix}`, {
     cache: "no-store",
     signal,
     ...(body === undefined
@@ -403,6 +403,14 @@ async function get<T>(path: string, query?: Query, signal?: AbortSignal): Promis
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   return (await request(path, {}, body)).json();
+}
+
+/** `get` and `post` of another router of the backend that answers like this one (`/api/<router>/...`). */
+export function backendApi(router: string) {
+  return {
+    get: async <T>(path: string, query?: Query, signal?: AbortSignal): Promise<T> => (await request(path, query, undefined, signal, router)).json(),
+    post: async <T>(path: string, body: unknown): Promise<T> => (await request(path, {}, body, undefined, router)).json(),
+  };
 }
 
 export interface RuleQuery {

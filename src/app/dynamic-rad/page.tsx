@@ -21,8 +21,15 @@ import RulesPanel from "@/components/dynamic-rad/RulesPanel";
 import { FlightMarksContext, flightKey, type FlightMark, type FlightTarget } from "@/components/dynamic-rad/flightMarks";
 import { RuleShapesContext, type DrawnRule } from "@/components/dynamic-rad/ruleShapeMarks";
 import { PANEL, Problem, RULES_ICON, Segmented } from "@/components/dynamic-rad/ui";
+import { PlanAirspaceInfoPanel, PlanHotspotPanel } from "@/components/plan-day/PlanAirspacePanels";
+import TvDemandEffect from "@/components/plan-day/TvDemandEffect";
+import { usePlanDay } from "@/components/plan-day/usePlanDay";
 import { useRadBasket } from "@/components/dynamic-rad/useRadBasket";
 import { errorText, useRadJob } from "@/components/dynamic-rad/useRadJob";
+import DraftsDialog from "@/components/drafts/DraftsDialog";
+import KeptChanges from "@/components/drafts/KeptChanges";
+import { settleDraft, useDraftChoice } from "@/components/drafts/useDraftChoice";
+import { editLine, mergeEdits, ruleEdits, scenarioEdits } from "@/lib/drafts";
 import { useResourceDateGuard } from "@/components/useResourceDateGuard";
 import { useSimStore } from "@/components/useSimStore";
 import {
@@ -72,7 +79,9 @@ function DynamicRad() {
 
   const [status, setStatus] = useState<DynamicRadStatus | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [planId, setPlanId] = useState<string | null>(null);
+  const planId = useDraftChoice((state) => state.plan);
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  const [keepScenarios, setKeepScenarios] = useState(true);
   const [side, setSide] = useState<"after" | "before">("after");
   const [views, setViews] = useState<Record<string, View>>({});
   const [tab, setTab] = useState<"places" | "rules">("places");
@@ -107,6 +116,7 @@ function DynamicRad() {
     try {
       const next = await dynamicRadApi.status();
       setStatus(next);
+      settleDraft(next);
       setProblem(null);
       void forgetOtherTrajectories(next.plans.map((item) => item.plan));
       return next;
@@ -134,7 +144,7 @@ function DynamicRad() {
   });
 
   const showPlan = (id: string) => {
-    setPlanId(id);
+    if (status) useDraftChoice.getState().choose(status.date, id);
     setSide("after");
     setMarks([]);
     setMarkError(null);
@@ -146,7 +156,6 @@ function DynamicRad() {
     let left = false;
     void loadStatus().then((next) => {
       if (left || !next) return;
-      setPlanId((current) => current ?? next.default_plan);
       // a page that was reloaded picks up what is still running
       for (const job of next.jobs) {
         if (job.kind === "compute") adoptCompute(job as Parameters<typeof adoptCompute>[0]);
@@ -186,6 +195,8 @@ function DynamicRad() {
   }, [missing]);
 
   const shownView = shownId ? views[shownId] : undefined;
+  // hotspots and the Airspace Information panel read the planner routes of the plan that is shown
+  const planDay = usePlanDay(shownView ? (shownId ?? null) : null);
   const baseView = baseId ? views[baseId] : undefined;
   const editedView = plan?.base ? views[plan.plan] : undefined;
 
@@ -355,7 +366,13 @@ function DynamicRad() {
       flights: rule.flights,
     });
 
-  const edits = useMemo(() => activeEdits(basket.items), [basket.items]);
+  // the draft on the map may have reroute scenarios on: they are changed on their own page, and kept here
+  const planEdits = plan?.base ? plan.edits : null;
+  const keptEdits = useMemo(() => (planEdits ? scenarioEdits(planEdits) : []), [planEdits]);
+  const edits = useMemo(
+    () => mergeEdits(activeEdits(basket.items), keepScenarios ? keptEdits : []),
+    [basket.items, keepScenarios, keptEdits],
+  );
   const wantedEdits = editsKey(edits);
   const existing = status?.plans.find((item) => item.base === baseId && item.counts_ready && item.ready && editsKey(item.edits) === wantedEdits) ?? null;
   const previewed = useRef("");
@@ -368,9 +385,9 @@ function DynamicRad() {
     void preview.start(() => dynamicRadApi.preview(baseId, edits));
   };
 
-  // the edits that belong to the plan on the map
-  const planEdits = plan?.base ? plan.edits : null;
-  const canReset = planEdits !== null && planEdits.length > 0 && editsKey(planEdits) !== editsKey(activeEdits(basket.items));
+  // the rule edits that belong to the plan on the map
+  const planRuleEdits = useMemo(() => (planEdits ? ruleEdits(planEdits) : []), [planEdits]);
+  const canReset = planRuleEdits.length > 0 && editsKey(planRuleEdits) !== editsKey(activeEdits(basket.items));
 
   // -- the effect of the plan on the map ----------------------------------------------------------------------------------
   const resultPlan = plan?.base ? plan.plan : null;
@@ -424,6 +441,7 @@ function DynamicRad() {
         hiddenRoles={hiddenRoles}
         showShapeNames={display.names}
         focus={focus}
+        airspacePanels
       />
       <PageLoadingIndicator visible={loading} text="Loading the planned routes..." />
 
@@ -438,7 +456,7 @@ function DynamicRad() {
             <Problem
               onRetry={() => {
                 setViews({});
-                void loadStatus().then((next) => next && setPlanId((current) => current ?? next.default_plan));
+                void loadStatus();
               }}
             >
               {problem}
@@ -457,6 +475,8 @@ function DynamicRad() {
               prepare={{ job: prepare.job, error: prepare.error, onStart: (id) => void prepare.start(() => dynamicRadApi.prepare(id)) }}
               newRoutes={editedView?.trajectories.newRoute.length ?? null}
               onResults={() => setResultOpen(true)}
+              onManage={() => setDraftsOpen(true)}
+              words={keptEdits.length ? { changes: "the changes" } : undefined}
             />
           )}
         </div>
@@ -466,6 +486,11 @@ function DynamicRad() {
               flights={highlight}
               label={`${formatCount(highlight.length)} ${highlight.length === 1 ? "flight" : "flights"} of ${marks.length === 1 ? marks[0].label : `${marks.length} groups`}`}
             />
+          </div>
+        )}
+        {shownView && (
+          <div className="pointer-events-auto shrink-0">
+            <PlanHotspotPanel day={planDay} />
           </div>
         )}
         {shownView && baseId && (
@@ -526,11 +551,23 @@ function DynamicRad() {
                 onDelete={basket.remove}
                 onEdit={(item) => setEditor(item.op === "add" ? { mode: "new", item } : { mode: "rule", ruleId: item.ruleId })}
                 onClear={basket.clear}
-                onReset={canReset && planEdits ? () => basket.replaceAll(basketFromEdits(planEdits)) : null}
+                onReset={canReset ? () => basket.replaceAll(basketFromEdits(planRuleEdits)) : null}
+                kept={
+                  <KeptChanges
+                    what="Reroute scenarios"
+                    page="Reroute Scenarios"
+                    lines={keptEdits.map(editLine)}
+                    keep={keepScenarios}
+                    onKeep={setKeepScenarios}
+                  />
+                }
                 onCheck={() => check()}
                 running={running}
                 onShowRun={() => setComputeOpen(true)}
               />
+            </div>
+            <div className="pointer-events-auto shrink-0 empty:hidden">
+              <PlanAirspaceInfoPanel day={planDay} />
             </div>
             {selected && (
               <div className="pointer-events-auto">
@@ -557,6 +594,7 @@ function DynamicRad() {
       )}
 
       <ComplexityBottomControls
+        airspaceToggle
         below={
           shownView && (
             <MapDisplayPanel
@@ -605,6 +643,17 @@ function DynamicRad() {
           onRemoveEdit={basket.remove}
         />
       )}
+      <DraftsDialog
+        open={draftsOpen}
+        onClose={() => setDraftsOpen(false)}
+        current={plan?.plan ?? null}
+        onOpenDraft={showPlan}
+        onChanged={(removed) => {
+          // the draft on the map is gone: its base plan takes its place
+          if (removed?.base && removed.plan === planId && status) useDraftChoice.getState().choose(status.date, removed.base);
+          void loadStatus();
+        }}
+      />
       <ComputeDialog
         open={computeOpen}
         onClose={() => setComputeOpen(false)}
@@ -636,6 +685,7 @@ function DynamicRad() {
         routes={changed}
         callsigns={callsigns}
         onShowFlight={showFlight}
+        volumes={resultPlan ? <TvDemandEffect key={resultPlan} plan={resultPlan} /> : undefined}
       />
     </main>
     </RuleShapesContext.Provider>

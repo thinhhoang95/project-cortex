@@ -8,6 +8,9 @@ export type ResourceContextResponse = {
   manifest_path: string | null;
   generation: number;
   resolved_paths: Record<string, string> | null;
+  /** The draft whose planner routes are the traffic of the server; null or absent for the filed traffic. */
+  traffic_plan?: string | null;
+  traffic_label?: string | null;
   delay_histogram_bins?: ResourceStateDelayHistogramBin[];
   selected_state_id?: string | null;
   head_state_id?: string | null;

@@ -35,6 +35,16 @@ export async function selectResourceDate(date: string): Promise<ResourceContextR
   return parseJsonResponse(response) as Promise<ResourceContextResponse>;
 }
 
+/** `plan` null: the filed traffic. The moves history of the server starts again. */
+export async function selectResourceTraffic(plan: string | null): Promise<ResourceContextResponse> {
+  const response = await authFetch("/api/resource_context/traffic", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ plan }),
+  });
+  return parseJsonResponse(response) as Promise<ResourceContextResponse>;
+}
+
 export async function fetchResourceStateHistory(): Promise<ResourceStateHistoryResponse> {
   const response = await authFetch("/api/resource_state_history");
   return parseJsonResponse(response) as Promise<ResourceStateHistoryResponse>;

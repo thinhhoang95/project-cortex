@@ -5,6 +5,7 @@ import { cookies } from 'next/headers'
 import '../styles/globals.css'
 import ThemeProvider from '@/components/ThemeProvider'
 import RegionSwitchBanner from '@/components/RegionSwitchBanner'
+import ExperimentalRouteGuard from '@/components/ExperimentalRouteGuard'
 import {
   DEFAULT_THEME,
   THEMES,
@@ -46,6 +47,7 @@ export default async function RootLayout({
         </Script>
         <ThemeProvider>
           <RegionSwitchBanner />
+          <ExperimentalRouteGuard />
           {children}
         </ThemeProvider>
       </body>

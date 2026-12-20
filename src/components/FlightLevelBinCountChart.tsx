@@ -14,6 +14,7 @@ import {
 import Select from "@/components/Select";
 import { useSimStore } from "@/components/useSimStore";
 import { authFetch } from "@/lib/auth";
+import { trafficUrl } from "@/lib/trafficSource";
 import { createLatestOnlyAsyncQueue } from "@/lib/latestOnlyAsyncQueue";
 import {
   aggregateFlightLevelBins,
@@ -210,7 +211,7 @@ export default function FlightLevelBinCountChart({
             end_fl: String(request.endFl),
             duration_min: String(request.durationMin),
           });
-          const response = await authFetch(`/api/tv_flight_level_bin_flights?${params.toString()}`);
+          const response = await authFetch(trafficUrl(`/api/tv_flight_level_bin_flights?${params.toString()}`));
           if (!response.ok) {
             throw new Error(`Failed to fetch flight preview (${response.status})`);
           }

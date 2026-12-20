@@ -1,6 +1,7 @@
 "use client";
 
 import { authFetch } from "@/lib/auth";
+import { trafficSourceKey, trafficUrl } from "@/lib/trafficSource";
 
 const MAX_COUNT_CACHE_ENTRIES = 12;
 const MAX_FLIGHT_CACHE_ENTRIES = 24;
@@ -42,7 +43,7 @@ export function fetchTvCountWithCapacity<T>({
   resourceStateEpoch: number;
 }): Promise<T> {
   const tvId = String(trafficVolumeId).trim();
-  const key = `${resourceStateEpoch}|${tvId}`;
+  const key = `${resourceStateEpoch}|${trafficSourceKey()}|${tvId}`;
   const cached = countRequests.get(key);
   if (cached) return cached as Promise<T>;
 
@@ -50,7 +51,7 @@ export function fetchTvCountWithCapacity<T>({
     countRequests,
     key,
     fetchJson<T>(
-      `/api/tv_count_with_capacity?traffic_volume_id=${encodeURIComponent(tvId)}`,
+      trafficUrl(`/api/tv_count_with_capacity?traffic_volume_id=${encodeURIComponent(tvId)}`),
       "Failed to fetch occupancy data",
     ),
     MAX_COUNT_CACHE_ENTRIES,
@@ -68,7 +69,7 @@ export function fetchTvFlights<T>({
 }): Promise<T> {
   const tvId = String(trafficVolumeId).trim();
   const ref = String(refTimeStr).trim();
-  const key = `${resourceStateEpoch}|${tvId}|${ref}`;
+  const key = `${resourceStateEpoch}|${trafficSourceKey()}|${tvId}|${ref}`;
   const cached = flightRequests.get(key);
   if (cached) return cached as Promise<T>;
 
@@ -76,7 +77,7 @@ export function fetchTvFlights<T>({
     flightRequests,
     key,
     fetchJson<T>(
-      `/api/tv_flights?traffic_volume_id=${encodeURIComponent(tvId)}&ref_time_str=${encodeURIComponent(ref)}`,
+      trafficUrl(`/api/tv_flights?traffic_volume_id=${encodeURIComponent(tvId)}&ref_time_str=${encodeURIComponent(ref)}`),
       "Failed to fetch flight data",
     ),
     MAX_FLIGHT_CACHE_ENTRIES,

@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { useSimStore } from "@/components/useSimStore";
 import { authFetch } from "@/lib/auth";
+import { trafficUrl } from "@/lib/trafficSource";
 import { formatDwellingTime } from "@/lib/dwellTime";
 import { formatSeeMoreLabel, SEE_LESS_LABEL } from "@/lib/seeMoreLess";
 import { formatFlightLevelRange } from "@/lib/trafficVolumeFormat";
@@ -152,7 +153,7 @@ export default function CSAirspaceInfo() {
       setMetadataLoading(true);
       try {
         const response = await authFetch(
-          `/api/sector_metadata?elementary_sector_id=${encodeURIComponent(selectedCollapsedSector)}`
+          trafficUrl(`/api/sector_metadata?elementary_sector_id=${encodeURIComponent(selectedCollapsedSector)}`)
         );
 
         if (!response.ok) {
@@ -203,7 +204,7 @@ export default function CSAirspaceInfo() {
 
       const fetchForDate = async (targetDate: string) => {
         const response = await authFetch(
-          `/api/sector_count_with_capacity?elementary_sector_id=${encodeURIComponent(selectedCollapsedSector)}&date=${encodeURIComponent(targetDate)}`
+          trafficUrl(`/api/sector_count_with_capacity?elementary_sector_id=${encodeURIComponent(selectedCollapsedSector)}&date=${encodeURIComponent(targetDate)}`)
         );
         const payload = await response.json().catch(() => ({}));
 
@@ -274,7 +275,7 @@ export default function CSAirspaceInfo() {
       try {
         const currentTimeStr = formatTimeForAPI(t);
         const response = await authFetch(
-          `/api/sector_flights?elementary_sector_id=${encodeURIComponent(selectedCollapsedSector)}&ref_time_str=${encodeURIComponent(currentTimeStr)}`
+          trafficUrl(`/api/sector_flights?elementary_sector_id=${encodeURIComponent(selectedCollapsedSector)}&ref_time_str=${encodeURIComponent(currentTimeStr)}`)
         );
 
         if (!response.ok) {
