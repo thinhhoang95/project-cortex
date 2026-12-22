@@ -3,16 +3,23 @@
 import { X } from "lucide-react";
 import { useState } from 'react';
 import AgentRunResultsList from './AgentRunResultsList';
+import { RESULT_KINDS, type AgentResultKind } from './AgentResultSummaryDialog';
+import { Segmented } from '@/components/dynamic-rad/ui';
+import SolutionList from '@/components/solutions/SolutionList';
+import { useSolutionList } from '@/components/solutions/useSolutionList';
 import type { AgentRunRef } from '@/lib/agentRuns';
 
 interface AgentModalProps {
   open: boolean;
   onClose: () => void;
   onShowSummary?: (run: AgentRunRef) => void;
+  onShowSolution?: (solution: string) => void;
 }
 
-export default function AgentModal({ open, onClose, onShowSummary }: AgentModalProps) {
+export default function AgentModal({ open, onClose, onShowSummary, onShowSolution }: AgentModalProps) {
   const [promptText, setPromptText] = useState('');
+  const [kind, setKind] = useState<AgentResultKind>('runs');
+  const solutions = useSolutionList(open && kind === 'solutions');
 
   const promptHints: string[] = [
     'Help me plan for regulations, budget 1024 sims',
@@ -119,10 +126,27 @@ export default function AgentModal({ open, onClose, onShowSummary }: AgentModalP
                       <div className="absolute top-6 left-12 h-32 w-32 rounded-full bg-cyan-400/40 blur-3xl animate-pulse" />
                       <div className="absolute bottom-12 right-12 h-40 w-40 rounded-full bg-pink-400/40 blur-3xl animate-pulse [animation-delay:700ms]" />
                     </div>
-                    <AgentRunResultsList
-                      className="relative z-10 h-full shadow-[0_0_60px_-20px_rgba(168,85,247,0.4)]"
-                      onRunSelect={handleRunSelect}
-                    />
+                    <div className="relative z-10 flex h-full flex-col gap-3">
+                      <Segmented label="Results of" value={kind} onChange={setKind} options={RESULT_KINDS} />
+                      {kind === 'runs' ? (
+                        <AgentRunResultsList
+                          className="min-h-0 flex-1 shadow-[0_0_60px_-20px_rgba(168,85,247,0.4)]"
+                          onRunSelect={handleRunSelect}
+                        />
+                      ) : (
+                        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto p-6">
+                          <SolutionList
+                            items={solutions.list?.solutions ?? null}
+                            error={solutions.error}
+                            onRetry={solutions.reload}
+                            onSelect={(solution) => {
+                              onClose();
+                              onShowSolution?.(solution);
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

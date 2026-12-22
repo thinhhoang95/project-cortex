@@ -1,10 +1,11 @@
 "use client";
 
-import { Ban, ListChecks, LoaderCircle, Minus, Pencil, Plus, RotateCcw, ShoppingBasket, ToggleLeft, ToggleRight, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { Ban, ListChecks, LoaderCircle, Pencil, Plus, RotateCcw, ShoppingBasket, ToggleLeft, ToggleRight, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { FlightsButton } from "@/components/dynamic-rad/flightMarks";
 import { RuleShapeButton } from "@/components/dynamic-rad/ruleShapeMarks";
+import MinimizedPanel, { MinimizeButton } from "@/components/MinimizedPanel";
 import { BUTTON, IconText, MUTED, NM_ICON, PANEL, PRIMARY, Switch, Waiting } from "@/components/dynamic-rad/ui";
 import { EDIT_LABELS, formatNm, type BasketItem, type EditableAnnex } from "@/lib/dynamicRad";
 
@@ -41,17 +42,9 @@ export default function EditBasketPanel(props: Props) {
 
   if (minimized) {
     return (
-      <button
-        type="button"
-        onClick={() => onMinimize(false)}
-        className={`${PANEL} flex items-center gap-2 self-end !rounded-full px-4 py-2 text-sm font-medium hover:bg-white/30`}
-        title="Open the edit basket"
-      >
-        <ShoppingBasket aria-hidden="true" className="h-4 w-4" />
-        Edit basket
-        <span className="rounded-full bg-blue-600 px-2 text-xs tabular-nums">{active}</span>
+      <MinimizedPanel icon={ShoppingBasket} name="Edit basket" count={active} onOpen={() => onMinimize(false)}>
         {running && <Waiting className="text-xs">{running}</Waiting>}
-      </button>
+      </MinimizedPanel>
     );
   }
   return (
@@ -60,15 +53,7 @@ export default function EditBasketPanel(props: Props) {
         <ShoppingBasket aria-hidden="true" className="h-4 w-4" />
         <h2 className="text-base font-semibold">Edit basket</h2>
         <span className={`text-xs ${MUTED}`}>{items.length ? `${active} of ${items.length} on` : "empty"}</span>
-        <button
-          type="button"
-          onClick={() => onMinimize(true)}
-          title="Minimize the basket"
-          aria-label="Minimize the basket"
-          className="ml-auto rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-        >
-          <Minus className="h-5 w-5" />
-        </button>
+        <MinimizeButton label="Minimize the basket" onClick={() => onMinimize(true)} className="ml-auto" />
       </div>
       {!items.length && (
         <p className={`mt-2 text-sm ${MUTED}`}>Edit or cancel a rule, or write a new one, and it is collected here. Nothing is computed until you say so.</p>

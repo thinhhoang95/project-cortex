@@ -23,6 +23,7 @@ import { buildFlightIdIndex, buildUniqueCallsignIndex } from "@/lib/flightIdenti
 import { normalizeRegulationContext } from "@/lib/regulationTargets";
 import PerAccDelayAttributionPanel from "@/components/PerAccDelayAttributionPanel";
 import RegulationComplexity from "@/components/regulation/RegulationComplexity";
+import SaveRegulationSolution from "@/components/solutions/SaveRegulationSolution";
 import { normalizePerAccAttribMode } from "@/lib/perAccAttribution";
 import {
   ResponsiveContainer,
@@ -751,10 +752,10 @@ export default function RegulationResults({ open, result, onClose }: RegulationR
       return "Select a resource date before committing regulation state.";
     }
     if (!resourceStateSelectedId || !resourceStateHeadId) {
-      return "Resource state history is still loading.";
+      return "The state of the server is still loading. Reload the page if this message stays.";
     }
     if (resourceStateSelectedId !== resourceStateHeadId) {
-      return `Select the current head ${resourceStateHeadId} before committing a new episode.`;
+      return "The server shows an earlier step of the applied regulations. Remove the applied regulations in the traffic panel first.";
     }
     if (!hasPositiveDelayAssignments) {
       return "No positive delay assignments are available to commit.";
@@ -1276,6 +1277,8 @@ export default function RegulationResults({ open, result, onClose }: RegulationR
 
         {/* The nine complexity counts of the sectors, before and after: as in the Dynamic RAD and Reroute Scenarios results */}
         <RegulationComplexity delays={result.delays_by_flight} />
+
+        <SaveRegulationSolution delays={result.delays_by_flight} />
 
         <PerAccDelayAttributionPanel
           perAccAttrib={result?.per_acc_attrib}

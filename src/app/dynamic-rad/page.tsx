@@ -18,7 +18,7 @@ import PlanPanel from "@/components/dynamic-rad/PlanPanel";
 import ResultsDialog from "@/components/dynamic-rad/ResultsDialog";
 import RuleEditorDialog, { type EditorTarget } from "@/components/dynamic-rad/RuleEditorDialog";
 import RulesPanel from "@/components/dynamic-rad/RulesPanel";
-import { FlightMarksContext, flightKey, type FlightMark, type FlightTarget } from "@/components/dynamic-rad/flightMarks";
+import { FlightMarksContext, flightKey, routesOfMarks, withMeasureMark, type FlightMark, type FlightTarget } from "@/components/dynamic-rad/flightMarks";
 import { RuleShapesContext, type DrawnRule } from "@/components/dynamic-rad/ruleShapeMarks";
 import { PANEL, Problem, RULES_ICON, Segmented } from "@/components/dynamic-rad/ui";
 import { PlanAirspaceInfoPanel, PlanHotspotPanel } from "@/components/plan-day/PlanAirspacePanels";
@@ -29,7 +29,7 @@ import { errorText, useRadJob } from "@/components/dynamic-rad/useRadJob";
 import DraftsDialog from "@/components/drafts/DraftsDialog";
 import KeptChanges from "@/components/drafts/KeptChanges";
 import { settleDraft, useDraftChoice } from "@/components/drafts/useDraftChoice";
-import { editLine, mergeEdits, ruleEdits, scenarioEdits } from "@/lib/drafts";
+import { editLine, mergeEdits, rerouteEdits, ruleEdits } from "@/lib/drafts";
 import { useResourceDateGuard } from "@/components/useResourceDateGuard";
 import { useSimStore } from "@/components/useSimStore";
 import {
@@ -208,6 +208,7 @@ function DynamicRad() {
     () => (baseView && editedView ? changedRoutes(baseView.trajectories, editedView.trajectories) : { before: [], after: [] }),
     [baseView, editedView],
   );
+  const drawnRoutes = useMemo(() => routesOfMarks(changed, marks), [changed, marks]);
   // The store shifts the flights by the delays of the timeline, and gives them to the search box and the clock.
   const [tracks, setTracks] = useState<Trajectory[]>([]);
   useEffect(() => {
@@ -368,7 +369,7 @@ function DynamicRad() {
 
   // the draft on the map may have reroute scenarios on: they are changed on their own page, and kept here
   const planEdits = plan?.base ? plan.edits : null;
-  const keptEdits = useMemo(() => (planEdits ? scenarioEdits(planEdits) : []), [planEdits]);
+  const keptEdits = useMemo(() => (planEdits ? rerouteEdits(planEdits) : []), [planEdits]);
   const edits = useMemo(
     () => mergeEdits(activeEdits(basket.items), keepScenarios ? keptEdits : []),
     [basket.items, keepScenarios, keptEdits],
@@ -405,6 +406,13 @@ function DynamicRad() {
     return () => abort.abort();
   }, [resultAttempt, resultOpen, resultPlan]);
 
+  const showMeasure = (rule: string, label: string, ids: string[]) => {
+    setMarks((now) => withMeasureMark(now, rule, label, ids));
+    setLastMark(`measure ${rule} ${Date.now()}`); // the map moves there, also a second time
+    setSide("after");
+    setDisplay((now) => ({ ...now, flights: true, before: true, after: true }));
+    setResultOpen(false);
+  };
   const showFlight = (flightId: string) => {
     const track = tracks.find((item) => item.flightId === flightId);
     if (!track) return;
@@ -432,8 +440,8 @@ function DynamicRad() {
         selectedId={selectedId}
         onSelect={openPlace}
         outline={detail?.outline ?? null}
-        changedBefore={side === "after" && display.before ? changed.before : undefined}
-        changedAfter={side === "after" && display.after ? changed.after : undefined}
+        changedBefore={side === "after" && display.before ? drawnRoutes.before : undefined}
+        changedAfter={side === "after" && display.after ? drawnRoutes.after : undefined}
         highlight={display.flights ? highlight : NO_FLIGHTS}
         fitKey={lastMark}
         showPlaces={display.places}
@@ -600,7 +608,7 @@ function DynamicRad() {
             <MapDisplayPanel
               display={display}
               onDisplay={setDisplay}
-              changed={plan?.base && side === "after" ? { before: changed.before.length, after: changed.after.length } : null}
+              changed={plan?.base && side === "after" ? { before: drawnRoutes.before.length, after: drawnRoutes.after.length } : null}
               marks={marks}
               drawn={highlight.length}
               finding={finding?.label ?? null}
@@ -685,6 +693,7 @@ function DynamicRad() {
         routes={changed}
         callsigns={callsigns}
         onShowFlight={showFlight}
+        onShowMeasure={showMeasure}
         volumes={resultPlan ? <TvDemandEffect key={resultPlan} plan={resultPlan} /> : undefined}
       />
     </main>

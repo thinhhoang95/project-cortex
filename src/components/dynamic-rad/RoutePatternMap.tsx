@@ -179,6 +179,7 @@ export default function RoutePatternMap({ before, after, show, pickedId, onPick,
       features: ends.map((end) => ({ type: "Feature", geometry: { type: "Point", coordinates: [end.at[0], end.at[1]] }, properties: { name: end.name } })),
     });
     const bounds = boundsOf([...picked.before, ...picked.after]);
+    map.resize(); // the map is lower while the altitude is shown under it
     if (bounds) map.fitBounds(bounds, { padding: 70, maxZoom: 8, duration: 700 });
   }, [picked, ready]);
 

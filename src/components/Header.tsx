@@ -37,6 +37,7 @@ export default function Header() {
   const [showAgent, setShowAgent] = useState(false);
   const [showAgentSummary, setShowAgentSummary] = useState(false);
   const [agentSummaryRun, setAgentSummaryRun] = useState<AgentRunRef | null>(null);
+  const [agentSolution, setAgentSolution] = useState<string | null>(null);
   const [showFlightQuery, setShowFlightQuery] = useState(false);
   const [flightQueryInitialPrompt, setFlightQueryInitialPrompt] = useState('');
   const [showReleaseNotes, setShowReleaseNotes] = useState(false);
@@ -262,6 +263,12 @@ export default function Header() {
 
   const handleShowAgentSummary = (run: AgentRunRef) => {
     setAgentSummaryRun(run);
+    setShowAgentSummary(true);
+    setShowAgent(false);
+  };
+
+  const handleShowSolution = (solution: string) => {
+    setAgentSolution(solution);
     setShowAgentSummary(true);
     setShowAgent(false);
   };
@@ -754,14 +761,17 @@ export default function Header() {
         open={showAgent}
         onClose={() => setShowAgent(false)}
         onShowSummary={handleShowAgentSummary}
+        onShowSolution={handleShowSolution}
       />
       <AgentResultSummaryDialog
         open={showAgentSummary}
         onClose={() => {
           setShowAgentSummary(false);
           setAgentSummaryRun(null);
+          setAgentSolution(null);
         }}
         initialRun={agentSummaryRun}
+        initialSolution={agentSolution}
       />
       <FlightQueryDialog
         open={showFlightQuery}

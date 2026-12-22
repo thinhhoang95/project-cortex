@@ -7,11 +7,11 @@ import { RuleShapeButton } from "@/components/dynamic-rad/ruleShapeMarks";
 import { BUTTON, IconText, MUTED, Problem, SearchBox, Waiting } from "@/components/dynamic-rad/ui";
 import { errorText } from "@/components/dynamic-rad/useRadJob";
 import { formatCount } from "@/lib/dynamicRad";
-import { rerouteScenarioApi, SCENARIO_PAGE, type Scenario, type ScenarioBasketItem, type ScenarioSearchResponse } from "@/lib/rerouteScenarios";
+import { isCustom, rerouteScenarioApi, SCENARIO_PAGE, type Scenario, type ScenarioBasketItem, type ScenarioSearchResponse } from "@/lib/rerouteScenarios";
 
 const DEBOUNCE_MS = 250;
 
-type Props = {
+export type ScenarioListProps = {
   basket: ScenarioBasketItem[];
   selectedId: string | null;
   onOpen: (scenario: Scenario) => void;
@@ -20,7 +20,7 @@ type Props = {
 };
 
 /** The published reroute scenarios of the workbook, searchable. */
-export default function ScenariosPanel({ basket, selectedId, onOpen, onAdd, onRemove }: Props) {
+export default function ScenariosPanel({ basket, selectedId, onOpen, onAdd, onRemove }: ScenarioListProps) {
   const [text, setText] = useState("");
   const [usable, setUsable] = useState(false);
   const [found, setFound] = useState<ScenarioSearchResponse | null>(null);
@@ -108,14 +108,14 @@ export default function ScenariosPanel({ basket, selectedId, onOpen, onAdd, onRe
   );
 }
 
-function ScenarioRow({
+export function ScenarioRow({
   scenario,
   selected,
   inBasket,
   onOpen,
   onAdd,
   onRemove,
-}: { scenario: Scenario; selected: boolean; inBasket: boolean } & Pick<Props, "onOpen" | "onAdd" | "onRemove">) {
+}: { scenario: Scenario; selected: boolean; inBasket: boolean } & Pick<ScenarioListProps, "onOpen" | "onAdd" | "onRemove">) {
   return (
     <li className={`rounded-lg px-1 py-2.5 ${selected ? "bg-white/10" : ""}`}>
       <div className="flex items-baseline gap-2">
@@ -131,6 +131,7 @@ function ScenarioRow({
         <RuleShapeButton rule={scenario.scenario_id} />
         {inBasket && <span className="shrink-0 rounded-full border border-amber-300/50 px-1.5 text-[10px] text-amber-100">In the basket</span>}
       </div>
+      {isCustom(scenario) && scenario.custom.note && <p className={`mt-1 line-clamp-2 break-words text-[11px] ${MUTED}`}>{scenario.custom.note}</p>}
       <FlowLines scenario={scenario} className="mt-1" clamp />
       <p className="mt-1 flex items-start gap-1.5 text-[11px]">
         <span className="min-w-0 flex-1 break-words text-red-200">{scenario.offload.join(", ") || "none"}</span>

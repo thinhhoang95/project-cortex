@@ -35,12 +35,12 @@ export async function selectResourceDate(date: string): Promise<ResourceContextR
   return parseJsonResponse(response) as Promise<ResourceContextResponse>;
 }
 
-/** `plan` null: the filed traffic. The moves history of the server starts again. */
-export async function selectResourceTraffic(plan: string | null): Promise<ResourceContextResponse> {
+/** `plan` null: the filed traffic. The regulations applied on the server go. For the traffic it has already nothing happens, unless `restart`. */
+export async function selectResourceTraffic(plan: string | null, restart = false): Promise<ResourceContextResponse> {
   const response = await authFetch("/api/resource_context/traffic", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ plan }),
+    body: JSON.stringify({ plan, restart }),
   });
   return parseJsonResponse(response) as Promise<ResourceContextResponse>;
 }
@@ -48,15 +48,6 @@ export async function selectResourceTraffic(plan: string | null): Promise<Resour
 export async function fetchResourceStateHistory(): Promise<ResourceStateHistoryResponse> {
   const response = await authFetch("/api/resource_state_history");
   return parseJsonResponse(response) as Promise<ResourceStateHistoryResponse>;
-}
-
-export async function selectResourceState(stateId: string): Promise<unknown> {
-  const response = await authFetch("/api/resource_state/select", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ state_id: stateId }),
-  });
-  return parseJsonResponse(response);
 }
 
 export async function commitResourceStateHistory(

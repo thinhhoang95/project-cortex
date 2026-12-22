@@ -1,5 +1,6 @@
 "use client";
-import { ArrowUpRight, Eye, EyeOff, LoaderCircle, Play, Plus, Save, Search, Trash2, Upload } from "lucide-react";
+import { ArrowUpRight, Eye, EyeOff, LoaderCircle, Play, Plus, Save, Search, ShoppingBasket, Trash2, Upload } from "lucide-react";
+import MinimizedPanel, { MinimizeButton } from "@/components/MinimizedPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Buffer } from "buffer";
@@ -595,14 +596,13 @@ export default function FlowPlanPanel({ embedded = false }: FlowPlanPanelProps) 
         document.body
       )}
       {isMinimized ? (
-        <button
-          onClick={() => setIsMinimized(false)}
-          className="fixed z-[200] bottom-4 right-4 w-12 h-12 rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-lg border border-white/20 flex items-center justify-center hover:opacity-90"
-          title={`Show Flow Plan (${flowBasket.length})`}
-          aria-label="Show Flow Plan"
-        >
-          <span className="text-sm font-semibold">{flowBasket.length}</span>
-        </button>
+        <MinimizedPanel
+          icon={ShoppingBasket}
+          name="Flow basket"
+          count={flowBasket.length}
+          onOpen={() => setIsMinimized(false)}
+          className={embedded ? "" : "absolute top-16 right-[416px] z-40"}
+        />
       ) : (
         <div className={embedded
           ? "w-full rounded-2xl border border-white/20 bg-white/20 backdrop-blur-md shadow-xl text-white flex flex-col transition-all duration-300"
@@ -614,14 +614,7 @@ export default function FlowPlanPanel({ embedded = false }: FlowPlanPanelProps) 
               <div className="text-xs opacity-80">{flowBasket.length} Flow{flowBasket.length !== 1 ? 's' : ''} • {totalFlights} Flight{totalFlights !== 1 ? 's' : ''}</div>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => setIsMinimized(true)}
-                className="h-7 w-7 flex items-center justify-center rounded-lg border border-white/30 bg-white/20 hover:bg-white/30 text-sm transition-colors"
-                title="Minimize panel"
-                aria-label="Minimize panel"
-              >
-                –
-              </button>
+              <MinimizeButton label="Minimize panel" onClick={() => setIsMinimized(true)} />
               <button
                 onClick={() => {
                   if (allBasketFlightIds.length > 0) setBasketStatsOpen(true);

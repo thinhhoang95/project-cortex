@@ -1,5 +1,6 @@
 "use client";
-import { Pencil, Play, Save, Search, Trash2, Upload } from "lucide-react";
+import { ListChecks, Pencil, Play, Save, Search, Trash2, Upload } from "lucide-react";
+import MinimizedPanel, { MinimizeButton } from "@/components/MinimizedPanel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSimStore } from "@/components/useSimStore";
 import ShimmeringText from "@/components/ShimmeringText";
@@ -314,14 +315,13 @@ export default function RegulationPlanPanel({ isRegulationPanelOpen, embedded = 
         </ModalDialog>
       )}
       {isMinimized ? (
-        <button
-          onClick={() => setIsMinimized(false)}
-          className="fixed z-[200] bottom-4 right-4 w-12 h-12 rounded-full bg-gradient-to-r from-purple-500 to-indigo-500 text-white shadow-lg border border-white/20 flex items-center justify-center hover:opacity-90"
-          title={`Show Regulation Plan (${regulations.length})`}
-          aria-label="Show Regulation Plan"
-        >
-          <span className="text-sm font-semibold">{regulations.length}</span>
-        </button>
+        <MinimizedPanel
+          icon={ListChecks}
+          name="Regulation plan"
+          count={regulations.length}
+          onOpen={() => setIsMinimized(false)}
+          className={embedded ? "" : `absolute top-16 z-[200] ${isRegulationPanelOpen ? "right-[416px]" : "right-4"}`}
+        />
       ) : (
         <div
           className={embedded
@@ -342,14 +342,7 @@ export default function RegulationPlanPanel({ isRegulationPanelOpen, embedded = 
               </div>
             </div>
             <div className="flex items-center gap-1">
-              <button
-                onClick={() => setIsMinimized(true)}
-                className="px-3 py-1 rounded-lg border border-white/30 bg-white/20 hover:bg-white/30 text-sm transition-colors"
-                title="Minimize panel"
-                aria-label="Minimize panel"
-              >
-                –
-              </button>
+              <MinimizeButton label="Minimize panel" onClick={() => setIsMinimized(true)} />
             </div>
           </div>
 

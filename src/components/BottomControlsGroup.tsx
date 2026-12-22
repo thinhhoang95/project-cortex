@@ -1,7 +1,6 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import ResourceStateHistoryControl from "@/components/ResourceStateHistoryControl";
 import SlackViewControl from "@/components/SlackViewControl";
 import ViewOptionsControl from "@/components/ViewOptionsControl";
 import {
@@ -35,7 +34,6 @@ export default function BottomControlsGroup({
               : "-translate-y-6 opacity-100 pointer-events-auto"
           }`}
         >
-          <ResourceStateHistoryControl embedded />
           <SlackViewControl embedded />
           <ViewOptionsControl embedded showAirspaceDisplayToggle={showAirspaceDisplayToggle} />
         </div>

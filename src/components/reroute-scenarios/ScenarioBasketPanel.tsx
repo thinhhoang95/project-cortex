@@ -1,14 +1,20 @@
 "use client";
 
-import { Clock, ListChecks, LoaderCircle, Minus, RotateCcw, ShoppingBasket, ToggleLeft, ToggleRight, Trash2, Undo2 } from "lucide-react";
+import { Clock, ListChecks, LoaderCircle, RotateCcw, ShoppingBasket, ToggleLeft, ToggleRight, Trash2, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import DirectiveItem from "@/components/reroute-scenarios/DirectiveItem";
 import { RuleShapeButton } from "@/components/dynamic-rad/ruleShapeMarks";
+import MinimizedPanel, { MinimizeButton } from "@/components/MinimizedPanel";
 import { BUTTON, MUTED, PANEL, PRIMARY, Switch, Waiting } from "@/components/dynamic-rad/ui";
+import { directiveOf, directiveProblem, type DirectiveBasketItem } from "@/lib/directives";
+import type { RuleEdit } from "@/lib/dynamicRad";
 import { clockOf, minutesOf, windowProblem, type ScenarioBasketItem } from "@/lib/rerouteScenarios";
 
 type Props = {
   items: ScenarioBasketItem[];
+  /** Closures of REROUTE 2F, which are in no workbook. */
+  directives: { items: DirectiveBasketItem[]; onToggle: (id: string) => void; onChange: (id: string, edit: RuleEdit) => void; onDelete: (id: string) => void };
   minimized: boolean;
   onMinimize: (minimized: boolean) => void;
   onToggle: (scenarioId: string) => void;
@@ -52,25 +58,25 @@ function TimeField({ value, label, onChange }: { value: string; label: string; o
 
 /** The reroute scenarios that are simulated together, each with the time it is on. */
 export default function ScenarioBasketPanel(props: Props) {
-  const { items, minimized, onMinimize, onToggle, onToggleAll, onWindow, onDelete, onOpen, onClear, onReset, kept, onCheck, running, onShowRun } = props;
+  const { items, directives, minimized, onMinimize, onToggle, onToggleAll, onWindow, onDelete, onOpen, onClear, onReset, kept, onCheck, running, onShowRun } = props;
   const [asking, setAsking] = useState(false);
+  const count = items.length + directives.items.length;
   const on = items.filter((item) => item.enabled);
-  const usable = on.filter((item) => !windowProblem(item.start, item.end)).length;
-  const ToggleIcon = on.length < items.length ? ToggleRight : ToggleLeft;
+  const closed = directives.items.filter((item) => item.enabled);
+  const onCount = on.length + closed.length;
+  const usable =
+    on.filter((item) => !windowProblem(item.start, item.end)).length +
+    closed.filter((item) => {
+      const directive = directiveOf(item.edit);
+      return !directive || !directiveProblem(directive);
+    }).length;
+  const ToggleIcon = onCount < count ? ToggleRight : ToggleLeft;
 
   if (minimized) {
     return (
-      <button
-        type="button"
-        onClick={() => onMinimize(false)}
-        className={`${PANEL} flex items-center gap-2 self-end !rounded-full px-4 py-2 text-sm font-medium hover:bg-white/30`}
-        title="Open the reroute basket"
-      >
-        <ShoppingBasket aria-hidden="true" className="h-4 w-4" />
-        Reroute basket
-        <span className="rounded-full bg-blue-600 px-2 text-xs tabular-nums">{on.length}</span>
+      <MinimizedPanel icon={ShoppingBasket} name="Reroute basket" count={onCount} onOpen={() => onMinimize(false)}>
         {running && <Waiting className="text-xs">{running}</Waiting>}
-      </button>
+      </MinimizedPanel>
     );
   }
   return (
@@ -78,18 +84,10 @@ export default function ScenarioBasketPanel(props: Props) {
       <div className="flex items-center gap-2">
         <ShoppingBasket aria-hidden="true" className="h-4 w-4" />
         <h2 className="text-base font-semibold">Reroute basket</h2>
-        <span className={`text-xs ${MUTED}`}>{items.length ? `${on.length} of ${items.length} on` : "empty"}</span>
-        <button
-          type="button"
-          onClick={() => onMinimize(true)}
-          title="Minimize the basket"
-          aria-label="Minimize the basket"
-          className="ml-auto rounded-lg p-1.5 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-        >
-          <Minus className="h-5 w-5" />
-        </button>
+        <span className={`text-xs ${MUTED}`}>{count ? `${onCount} of ${count} on` : "empty"}</span>
+        <MinimizeButton label="Minimize the basket" onClick={() => onMinimize(true)} className="ml-auto" />
       </div>
-      {!items.length && (
+      {!count && (
         <p className={`mt-2 text-sm ${MUTED}`}>Add scenarios from the list and give each the time it is on. Nothing is simulated until you say so.</p>
       )}
       <ul className="modal-scrollbar mt-2 max-h-72 divide-y divide-white/10 overflow-y-auto">
@@ -129,10 +127,25 @@ export default function ScenarioBasketPanel(props: Props) {
             </li>
           );
         })}
+        {directives.items.map((item) => (
+          <DirectiveItem
+            key={item.id}
+            item={item}
+            onToggle={() => directives.onToggle(item.id)}
+            onChange={(edit) => directives.onChange(item.id, edit)}
+            onDelete={() => directives.onDelete(item.id)}
+          />
+        ))}
       </ul>
+      {directives.items.length > 0 && (
+        <p className={`mt-1 text-[11px] ${MUTED}`}>
+          The closures come from the free reroute optimiser (2F). It chose a route for each flight; when you change something, the planner
+          finds the best route for every flight that a closure touches, so the result can differ from the optimiser&apos;s.
+        </p>
+      )}
       {asking ? (
         <div className="mt-3 flex items-center gap-2 text-xs">
-          <span className="flex-1">{items.length === 1 ? "Take this scenario out?" : `Take all ${items.length} scenarios out?`}</span>
+          <span className="flex-1">{count === 1 ? "Take this one out?" : `Take all ${count} out?`}</span>
           <button type="button" className={BUTTON} onClick={() => setAsking(false)}>
             <Undo2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             Keep
@@ -151,11 +164,11 @@ export default function ScenarioBasketPanel(props: Props) {
         </div>
       ) : (
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {items.length > 0 && (
+          {count > 0 && (
             <>
-              <button type="button" className={BUTTON} onClick={() => onToggleAll(on.length < items.length)}>
+              <button type="button" className={BUTTON} onClick={() => onToggleAll(onCount < count)}>
                 <ToggleIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                {on.length < items.length ? "All on" : "All off"}
+                {onCount < count ? "All on" : "All off"}
               </button>
               <button type="button" className={BUTTON} onClick={() => setAsking(true)}>
                 <Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -166,13 +179,13 @@ export default function ScenarioBasketPanel(props: Props) {
           {onReset && (
             <button type="button" className={BUTTON} onClick={onReset} title="Put back the scenarios that the plan on the map was simulated with">
               <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              Reset to the simulated scenarios
+              Reset to the simulated reroutes
             </button>
           )}
         </div>
       )}
       {kept}
-      <button type="button" className={`${PRIMARY} mt-3 w-full`} onClick={running ? onShowRun : onCheck} disabled={!running && (!usable || usable < on.length)}>
+      <button type="button" className={`${PRIMARY} mt-3 w-full`} onClick={running ? onShowRun : onCheck} disabled={!running && (!usable || usable < onCount)}>
         {running ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <ListChecks aria-hidden="true" className="h-4 w-4" />}
         {running ? <Waiting>{`Simulating: ${running}`}</Waiting> : "Check affected flights"}
       </button>

@@ -8,7 +8,9 @@ import DraftsDialog from "@/components/drafts/DraftsDialog";
 import { useDraftChoice } from "@/components/drafts/useDraftChoice";
 import { BUTTON, IconText, JobProgress, MUTED, PANEL, PRIMARY, Problem, Waiting } from "@/components/dynamic-rad/ui";
 import { errorText, isActive, useRadJob } from "@/components/dynamic-rad/useRadJob";
+import SolutionRegulations from "@/components/regulation/SolutionRegulations";
 import { switchServerTraffic } from "@/components/regulation/switchServerTraffic";
+import AppliedRegulations from "@/components/regulation/AppliedRegulations";
 import { useSimStore } from "@/components/useSimStore";
 import { draftsApi, type Draft } from "@/lib/drafts";
 import { planDayApi, planDayWork, type PlanDayStatus } from "@/lib/planDay";
@@ -146,7 +148,7 @@ export default function RegulationTrafficPanel() {
             </optgroup>
           ))}
         </Select>
-        <button type="button" className={BUTTON} onClick={() => setManaging(true)} title="All drafts: what is computed for each, rename, remove">
+        <button type="button" className={`${BUTTON} shrink-0 self-stretch`} onClick={() => setManaging(true)} title="All drafts: what is computed for each, rename, remove">
           <IconText icon={FolderCog}>Drafts</IconText>
         </button>
       </div>
@@ -163,6 +165,8 @@ export default function RegulationTrafficPanel() {
           </button>
         )
       )}
+
+      <AppliedRegulations plan={traffic.plan} disabled={busy || wanted !== undefined} />
 
       {wanted !== undefined && !confirmed && (
         <div className="space-y-2 rounded-lg border border-amber-300/40 bg-amber-500/10 p-3">
@@ -202,6 +206,7 @@ export default function RegulationTrafficPanel() {
       {(error || prepare.error || prepare.job?.status === "failed") && (
         <Problem onRetry={cancel}>{error || prepare.error || prepare.job?.error || "The traffic of the draft could not be counted."}</Problem>
       )}
+      <SolutionRegulations onTraffic={ask} busy={busy || wanted !== undefined} />
       {listError && !drafts && <p className={`text-xs ${MUTED}`}>The drafts cannot be listed: {listError}</p>}
 
       <DraftsDialog

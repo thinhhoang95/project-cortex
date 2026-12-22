@@ -115,7 +115,7 @@ export default function DraftsDialog({ open, onClose, current, onOpenDraft, onCh
   const row = (draft: Draft) => {
     const isBase = !draft.base;
     const busy = working === draft.plan;
-    const changes = [...draft.activations.map(activationLine), ...draft.rule_edits.map(editLine)];
+    const changes = [...draft.activations.map(activationLine), ...draft.directives.map(editLine), ...draft.rule_edits.map(editLine)];
     return (
       <tr key={draft.plan} className={`border-t border-white/10 align-top ${draft.plan === current ? "bg-blue-500/15" : ""}`}>
         <td className={`py-2 pr-3 ${isBase ? "" : "pl-5"}`}>

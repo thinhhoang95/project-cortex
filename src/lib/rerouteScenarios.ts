@@ -22,6 +22,48 @@ export interface Scenario {
   left_out: string[];
 }
 
+/** The traffic of a custom scenario, as the backend keeps it. Empty lists mean any airport. */
+export interface CustomFlow {
+  dep: string[];
+  arr: string[];
+  via: string[];
+  not_dep: string[];
+  not_arr: string[];
+}
+
+/** What the form of a custom scenario edits. */
+export interface CustomFields {
+  name: string;
+  note: string;
+  offload: string[];
+  onload: string[];
+  flow: CustomFlow;
+}
+
+/** A scenario that the user wrote. A change is a new version with an id of its own, so plans made before keep theirs. */
+export interface CustomScenario extends Scenario {
+  warnings: string[];
+  custom: CustomFields & { version: number; created_utc: string };
+}
+
+export function isCustom(scenario: Scenario): scenario is CustomScenario {
+  return "custom" in scenario;
+}
+
+export interface CustomCheck {
+  /** Why the planner could not switch it on; empty when it can be saved. */
+  problems: string[];
+  warnings: string[];
+  shape: RuleShape;
+}
+
+export interface AirspaceName {
+  name: string;
+  title: string;
+  min_fl: number;
+  max_fl: number;
+}
+
 export interface ScenarioSearchResponse {
   total: number;
   offset: number;
@@ -40,6 +82,8 @@ export interface Activation {
 export interface ScenarioPlan extends PlanSummary {
   /** The scenarios that the plan switches on; empty for a full plan. */
   activations: Activation[];
+  /** Its free reroute directives (REROUTE 2F), as the rules they are. */
+  directives: RuleEdit[];
   /** Its other changes: RAD rule edits made on the Dynamic RAD page. */
   rule_edits: RuleEdit[];
 }
@@ -73,10 +117,20 @@ export const rerouteScenarioApi = {
   status: (signal?: AbortSignal) => get<RerouteStatus>("status", {}, signal),
   scenarios: (q: string, activatable: boolean, offset: number, signal?: AbortSignal) =>
     get<ScenarioSearchResponse>("scenarios", { q, activatable, offset, limit: SCENARIO_PAGE }, signal),
+  /** The scenarios that the user wrote, the last one first. */
+  custom: (signal?: AbortSignal) => get<{ scenarios: CustomScenario[] }>("custom", {}, signal),
+  checkCustom: (fields: CustomFields) => post<CustomCheck>("custom_check", fields),
+  /** `replaces`: the scenario that this is a change of. */
+  saveCustom: (fields: CustomFields, replaces: string) => post<CustomScenario>("custom_save", { ...fields, replaces }),
+  deleteCustom: (scenarioId: string) => post<{ deleted: string }>("custom_delete", { scenario_id: scenarioId }),
+  airspaces: (q: string, signal?: AbortSignal) => get<{ total: number; airspaces: AirspaceName[] }>("airspaces", { q }, signal),
+  scenario: (scenarioId: string, signal?: AbortSignal) => get<Scenario & { flow_text: string }>("scenario", { scenario_id: scenarioId }, signal),
   shape: (scenarioId: string, signal?: AbortSignal) => get<RuleShape>("shape", { scenario_id: scenarioId }, signal),
+  /** A free reroute directive on the map; refused with the reason when the planner could not close anything. */
+  directiveShape: (edit: RuleEdit) => post<RuleShape>("directive_shape", { edit }),
   complexity: (plan: string, scenarioId: string, signal?: AbortSignal) =>
     get<ScenarioComplexity>("complexity", { plan, scenario_id: scenarioId }, signal),
-  /** `edits`: the other rule edits of the draft, which stay in force beside the scenarios. */
+  /** `edits`: the free reroute directives, and the other rule edits of the draft, which stay in force beside the scenarios. */
   preview: (plan: string, activations: Activation[], edits: RuleEdit[] = []) =>
     post<RadJob<PreviewResult>>("preview", { plan, activations, edits }),
   compute: (plan: string, activations: Activation[], label: string, flights: number, edits: RuleEdit[] = []) =>
@@ -130,7 +184,8 @@ export function defaultWindow(t: number): { start: string; end: string } {
 
 export function basketItem(scenario: Scenario, window: { start: string; end: string }): ScenarioBasketItem {
   const { scenario_id, origin, destination, offload, onload } = scenario;
-  return { scenario_id, ...window, enabled: true, origin, destination, offload, onload };
+  const { start, end } = window; // and nothing else of it: a basket item may be given here
+  return { scenario_id, start, end, enabled: true, origin, destination, offload, onload };
 }
 
 /** The scenarios that are on and have a usable window, as the backend takes them. Sorted, so that the same basket always asks for the same plan. */

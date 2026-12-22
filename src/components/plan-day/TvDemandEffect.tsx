@@ -8,6 +8,7 @@ import TimeScaleControl from "@/components/TimeScaleControl";
 import { LESS, MORE } from "@/components/dynamic-rad/SlotCharts";
 import { IconText, JobProgress, MUTED, Notes, PRIMARY, Problem, Select, Waiting } from "@/components/dynamic-rad/ui";
 import { errorText, isActive, useRadJob } from "@/components/dynamic-rad/useRadJob";
+import Tile from "@/components/solutions/Tile";
 import { formatCount, formatSigned } from "@/lib/dynamicRad";
 import { planDayApi, type TvEffect, type TvGroup, type TvPending, type TvRow } from "@/lib/planDay";
 
@@ -61,7 +62,7 @@ export default function TvDemandEffect({ plan, what = "the edits" }: { plan: str
         <Waiting>Loading the traffic volumes…</Waiting>
       </p>
     );
-  if (isReady(found)) return <Effect key={plan} effect={found} what={what} />;
+  if (isReady(found)) return <DemandEffect key={plan} effect={found} what={what} />;
   const running = job.job && isActive(job.job);
   return (
     <div className="max-w-2xl space-y-3 rounded-xl border border-white/10 bg-slate-900/40 p-4 text-sm">
@@ -85,7 +86,8 @@ export default function TvDemandEffect({ plan, what = "the edits" }: { plan: str
   );
 }
 
-function Effect({ effect, what }: { effect: TvEffect; what: string }) {
+/** The comparison itself, of a draft or of a stored solution. */
+export function DemandEffect({ effect, what, note }: { effect: TvEffect; what: string; note?: string }) {
   const [viewFrom, setViewFrom] = useState("00:00");
   const [viewTo, setViewTo] = useState("23:59");
   const [sortMode, setSortMode] = useState<OccupancyPrePostSortMode>("abs_change");
@@ -198,9 +200,8 @@ function Effect({ effect, what }: { effect: TvEffect; what: string }) {
         )}
       </section>
       <p className={`text-[11px] ${MUTED}`}>
-        Entries are counted by the counting stages of the case, on the planner routes before and after; only the rerouted flights are
-        counted again{effect.counted_by === "memory" ? ", in the memory of the RAD engine" : ""}. Demand is per hour, every{" "}
-        {occupancy.time_bin_minutes} minutes.
+        {note ??
+          `Entries are counted by the counting stages of the case, on the planner routes before and after; only the rerouted flights are counted again${effect.counted_by === "memory" ? ", in the memory of the RAD engine" : ""}. Demand is per hour, every ${occupancy.time_bin_minutes} minutes.`}
       </p>
     </div>
   );
@@ -309,24 +310,5 @@ function Change({ value }: { value: number }) {
     <span className="rounded px-1 text-xs font-medium" style={{ backgroundColor: `${value > 0 ? MORE : LESS}59` }}>
       {formatSigned(value, formatCount)}
     </span>
-  );
-}
-
-function Tile({ icon, label, value, note, change }: { icon: LucideIcon; label: string; value: string; note: string; change?: number }) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-slate-900/40 px-4 py-3">
-      <dt className={`text-xs ${MUTED}`}>
-        <IconText icon={icon}>{label}</IconText>
-      </dt>
-      <dd className="flex items-center gap-2 text-2xl font-semibold tabular-nums">
-        {value}
-        {change !== undefined && change !== 0 && (
-          <span className="rounded p-0.5" style={{ backgroundColor: `${change > 0 ? MORE : LESS}59` }} title={change > 0 ? "More than before" : "Less than before"}>
-            {change > 0 ? <TrendingUp aria-hidden="true" className="h-4 w-4" /> : <TrendingDown aria-hidden="true" className="h-4 w-4" />}
-          </span>
-        )}
-      </dd>
-      <dd className={`text-xs ${MUTED}`}>{note}</dd>
-    </div>
   );
 }

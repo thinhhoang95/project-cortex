@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RuleEdit } from "@/lib/dynamicRad";
-import { activationOf, editLine, formatMb, mergeEdits, ruleEdits, scenarioEdits } from "@/lib/drafts";
+import { activationOf, editLine, formatMb, mergeEdits, ruleEdits, rerouteEdits } from "@/lib/drafts";
 
 const scenario: RuleEdit = {
   op: "add",
@@ -18,7 +18,7 @@ describe("the changes of a draft", () => {
     expect(activationOf(cancelled)).toBeNull();
     // a rule that was added by hand under such a name, without the window of a scenario, is a rule edit
     expect(activationOf({ ...scenario, fields: { time_applicability: "H24" } })).toBeNull();
-    expect(scenarioEdits([cancelled, scenario, direct])).toEqual([scenario]);
+    expect(rerouteEdits([cancelled, scenario, direct])).toEqual([scenario]);
     expect(ruleEdits([cancelled, scenario, direct])).toEqual([cancelled, direct]);
   });
 

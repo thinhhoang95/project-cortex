@@ -4,8 +4,10 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, History, Layers2, MapPin
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import FlightStatisticsButton from "@/components/FlightStatisticsButton";
+import Select from "@/components/Select";
 import { clock } from "@/components/dynamic-rad/ComputeDialog";
 import RoutePatternMap, { AFTER_LINE, BEFORE_LINE, PICKED_LINE, type PatternSide } from "@/components/dynamic-rad/RoutePatternMap";
+import RouteProfiles from "@/components/dynamic-rad/RouteProfiles";
 import { Change, LESS, MORE } from "@/components/dynamic-rad/SlotCharts";
 import { BUTTON, IconText, MUTED, Problem, SearchBox, Segmented, Waiting } from "@/components/dynamic-rad/ui";
 import { errorText } from "@/components/dynamic-rad/useRadJob";
@@ -24,6 +26,7 @@ import {
   type ResultFlight,
   type ResultPayload,
 } from "@/lib/dynamicRad";
+import { belongsTo, type MeasureFlights } from "@/lib/measureFlights";
 import type { Trajectory } from "@/lib/models";
 
 const PAGE = 100;
@@ -33,9 +36,19 @@ type Props = {
   /** The routes that the edits replaced, and the ones they gave. */
   routes: { before: Trajectory[]; after: Trajectory[] };
   callsigns: Map<string, string>;
-  /** Shows one flight on the main map. */
-  onShowFlight: (flightId: string) => void;
+  /** Shows one flight on the main map; missing where there is no such map. */
+  onShowFlight?: (flightId: string) => void;
+  /** The changes of the draft with their flights, and the one whose flights are listed; null for all. */
+  measures?: MeasureFlights[];
+  rule?: string | null;
+  onRule?: (rule: string | null) => void;
+  /** Brings the flights of one change out on the main map. */
+  onShowMeasure?: ShowMeasure;
 };
+
+export type ShowMeasure = (rule: string, label: string, flightIds: string[]) => void;
+
+const EVERY = "all"; // a rule is `rule:<id>` in the select, so that it cannot be taken for this
 
 const COLUMNS: { by: FlightSort["by"]; label: string; left?: boolean }[] = [
   { by: "flight_id", label: "Flight", left: true },
@@ -47,7 +60,7 @@ const COLUMNS: { by: FlightSort["by"]; label: string; left?: boolean }[] = [
 ];
 
 /** The old and the new routes on one map, and beside it the flights with what each one flies more or less. */
-export default function ResultRoutes({ result, routes, callsigns, onShowFlight }: Props) {
+export default function ResultRoutes({ result, routes, callsigns, onShowFlight, measures = [], rule = null, onRule, onShowMeasure }: Props) {
   const [show, setShow] = useState<PatternSide>("both");
   const [picked, setPicked] = useState<string | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
@@ -57,9 +70,10 @@ export default function ResultRoutes({ result, routes, callsigns, onShowFlight }
   const [limit, setLimit] = useState(PAGE);
 
   const rows = useMemo(
-    () => sortFlights(filterFlights(result.flights, text, onlyNew, callsigns), sort),
-    [callsigns, onlyNew, result.flights, sort, text],
+    () => sortFlights(filterFlights(rule === null ? result.flights : result.flights.filter((flight) => belongsTo(flight, rule)), text, onlyNew, callsigns), sort),
+    [callsigns, onlyNew, result.flights, rule, sort, text],
   );
+  const measure = rule === null ? undefined : measures.find((item) => item.rule === rule);
   // the map draws the flights of the list, so a search narrows the pattern too
   const listed = useMemo(() => new Set(rows.map((flight) => flight.flight_id)), [rows]);
   const drawn = useMemo(
@@ -113,7 +127,8 @@ export default function ResultRoutes({ result, routes, callsigns, onShowFlight }
             )}
           </span>
         </div>
-        <RoutePatternMap before={drawn.before} after={drawn.after} show={show} pickedId={picked} onPick={pick} className="h-[max(420px,calc(94vh-400px))]" />
+        <RoutePatternMap before={drawn.before} after={drawn.after} show={show} pickedId={picked} onPick={pick} className={picked ? "h-[max(300px,calc(94vh-570px))]" : "h-[max(420px,calc(94vh-400px))]"} />
+        {picked && <RouteProfiles before={routes.before.find((track) => track.flightId === picked)} after={routes.after.find((track) => track.flightId === picked)} show={show} />}
         {pickedFlight ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-300/40 bg-amber-400/10 px-3 py-1.5 text-xs">
             <span className="font-mono font-semibold">{callsigns.get(pickedFlight.flight_id) ?? pickedFlight.flight_id}</span>
@@ -122,10 +137,12 @@ export default function ResultRoutes({ result, routes, callsigns, onShowFlight }
             </IconText>
             <Extra flight={pickedFlight} />
             <span className="flex-1" />
-            <button type="button" className={BUTTON} onClick={() => onShowFlight(pickedFlight.flight_id)}>
-              <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              On the main map
-            </button>
+            {onShowFlight && (
+              <button type="button" className={BUTTON} onClick={() => onShowFlight(pickedFlight.flight_id)}>
+                <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                On the main map
+              </button>
+            )}
             <button type="button" className={BUTTON} onClick={() => setPicked(null)}>
               <X aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               All routes again
@@ -134,7 +151,7 @@ export default function ResultRoutes({ result, routes, callsigns, onShowFlight }
         ) : (
           <p className={`text-[11px] ${MUTED}`}>
             <IconText icon={MousePointerClick}>
-              Where lines run together the map gets brighter. Click a line or a flight of the list to see its two routes alone.
+              Where lines run together the map gets brighter. Click a line or a flight of the list to see its two routes alone, with their altitude.
             </IconText>
           </p>
         )}
@@ -144,6 +161,42 @@ export default function ResultRoutes({ result, routes, callsigns, onShowFlight }
       </div>
 
       <div className="min-w-0 space-y-2">
+        {onRule && (measures.length > 1 || measure) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label htmlFor="flights-of-measure" className={MUTED}>
+              Flights of
+            </label>
+            <Select
+              id="flights-of-measure"
+              size="sm"
+              className="min-w-0 flex-1"
+              value={rule === null ? EVERY : `rule:${rule}`}
+              onChange={(event) => {
+                setPicked(null);
+                onRule(event.target.value === EVERY ? null : event.target.value.slice("rule:".length));
+              }}
+            >
+              <option value={EVERY}>all changes</option>
+              {measures.map((item) => (
+                <option key={item.rule} value={`rule:${item.rule}`}>
+                  {`${item.label} (${formatCount(item.newRoutes)} new ${item.newRoutes === 1 ? "route" : "routes"} of ${formatCount(item.flights)})`}
+                </option>
+              ))}
+            </Select>
+            {onShowMeasure && measure && (
+              <button
+                type="button"
+                className={BUTTON}
+                disabled={!measure.newRoutes}
+                title="Draw only the old and new routes of these flights on the map of the page"
+                onClick={() => onShowMeasure(measure.rule, measure.label, result.flights.filter((flight) => flight.new_route && belongsTo(flight, measure.rule)).map((flight) => flight.flight_id))}
+              >
+                <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                On the main map
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-[14rem] flex-1">
             <SearchBox value={text} onChange={setText} placeholder="Search flight, callsign, aerodrome or rule" />
@@ -341,7 +394,7 @@ function RouteText({ icon, label, route, other, tone }: { icon: typeof History; 
 }
 
 /** What stands behind one row: both routes as text, with what differs brought out, and why the flight was planned again. */
-function FlightContext({ plan, flight, onShowFlight }: { plan: string; flight: ResultFlight; onShowFlight: (flightId: string) => void }) {
+function FlightContext({ plan, flight, onShowFlight }: { plan: string; flight: ResultFlight; onShowFlight?: (flightId: string) => void }) {
   const [detail, setDetail] = useState<FlightDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -366,10 +419,12 @@ function FlightContext({ plan, flight, onShowFlight }: { plan: string; flight: R
         <IconText icon={PlaneLanding}>{flight.destination}</IconText>
         <Extra flight={flight} />
         <span className="flex-1" />
-        <button type="button" className={`${BUTTON} !py-0.5`} onClick={() => onShowFlight(flight.flight_id)}>
-          <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          Show on the main map
-        </button>
+        {onShowFlight && (
+          <button type="button" className={`${BUTTON} !py-0.5`} onClick={() => onShowFlight(flight.flight_id)}>
+            <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            Show on the main map
+          </button>
+        )}
       </div>
       <p className="text-[11px]">
         <span className={MUTED}>Planned again because of </span>

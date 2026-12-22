@@ -89,7 +89,7 @@ export default function PlanPanel(props: Props) {
             ))}
           </Select>
           {onManage && (
-            <button type="button" className={`${BUTTON} shrink-0 !px-2`} onClick={onManage} title="All drafts: what is computed, rename, remove">
+            <button type="button" className={`${BUTTON} shrink-0 self-stretch`} onClick={onManage} title="All drafts: what is computed, rename, remove">
               <FolderCog aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               Drafts
             </button>

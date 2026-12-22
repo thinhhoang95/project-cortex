@@ -2,7 +2,6 @@
 
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import ResourceStateHistoryControl from "@/components/ResourceStateHistoryControl";
 import ViewOptionsControl from "@/components/ViewOptionsControl";
 import {
   getBottomControlsAnchorStyle,
@@ -33,7 +32,6 @@ export default function ComplexityBottomControls({ below, airspaceToggle = false
               : "-translate-y-6 opacity-100 pointer-events-auto"
           }`}
         >
-          <ResourceStateHistoryControl embedded />
           {airspaceToggle ? <ViewOptionsControl embedded showAirspaceDisplayToggle /> : <ViewOptionsControl embedded lockedAirspaceDisplayMode="es" />}
           {below}
         </div>

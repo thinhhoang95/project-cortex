@@ -9,11 +9,11 @@ import { clearTvApiCache } from "@/lib/tvApiCache";
 
 /**
  * Makes the backend work on another traffic (`plan` null: the filed traffic) and brings the page in line with it.
- * Everything the page holds of the old traffic goes: flights, regulations, results. The moves history of the server
- * starts again. Loading a day takes up to a minute.
+ * Everything the page holds of the old traffic goes: flights, regulations, results. The regulations applied on
+ * the server go too; `restart` does only that when the traffic stays the same. Loading a day takes up to a minute.
  */
-export async function switchServerTraffic(plan: string | null): Promise<void> {
-  const context = await selectResourceTraffic(plan);
+export async function switchServerTraffic(plan: string | null, restart = false): Promise<void> {
+  const context = await selectResourceTraffic(plan, restart);
   clearResourceCaches();
   clearTvApiCache();
   const sim = useSimStore.getState();

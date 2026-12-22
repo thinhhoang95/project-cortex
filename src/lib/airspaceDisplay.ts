@@ -214,6 +214,8 @@ export function getMinuteOfDay(seconds: number): number {
   return Math.floor(normalized / 60);
 }
 
+const NOT_OPEN_CAPACITY = 9999;
+
 export function getTrafficVolumeFlIntersectionFilter(
   flLowerBound: number,
   flUpperBound: number,
@@ -230,7 +232,10 @@ export function getTrafficVolumeFlIntersectionFilter(
 /**
  * Returns a MapLibre filter expression for traffic volumes based on:
  * 1. Flight Level (FL) range intersection
- * 2. Capacity availability for the current time bin (capacity not equal to 999/9999)
+ * 2. The volume is open in the current time bin
+ *
+ * 9999 means that the volume is not open in the configuration of that time: hidden. 999 means that no capacity is known
+ * (all of Eastern Europe): shown like any other volume.
  */
 export function getTrafficVolumeFilter(
   flLowerBound: number,
@@ -291,7 +296,7 @@ export function getTrafficVolumeFilter(
   }
 
   const flFilter = getTrafficVolumeFlIntersectionFilter(flLowerBound, flUpperBound);
-  return ["all", flFilter, ["<", cap, 999]] as unknown as FilterSpecification;
+  return ["all", flFilter, ["<", cap, NOT_OPEN_CAPACITY]] as unknown as FilterSpecification;
 }
 
 export function normalizeCollapsedSectors(

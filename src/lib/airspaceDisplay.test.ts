@@ -1,9 +1,11 @@
+import { featureFilter } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
 
 import {
   expandCapacityToHourlyProperties,
   getCapacityKeyForHourBin,
   getCapacityValueAtMinute,
+  getTrafficVolumeFilter,
   normalizeTrafficVolumeFeatureProperties,
 } from "./airspaceDisplay";
 
@@ -94,5 +96,20 @@ describe("normalizeTrafficVolumeFeatureProperties", () => {
     expect(normalized.capacity_start_min_3).toBe(-1);
     expect(normalized.capacity_end_min_3).toBe(-1);
     expect(normalized.capacity_value_3).toBe(9999);
+  });
+});
+
+describe("getTrafficVolumeFilter", () => {
+  const shown = (properties: Record<string, unknown>) => {
+    const filter = getTrafficVolumeFilter(0, 600, 12 * 3600, { capacityRangeCount: 2 });
+    const normalized = normalizeTrafficVolumeFeatureProperties(properties, { maxCapacityRangeCount: 2 });
+    return featureFilter(filter).filter({ zoom: 5 }, { type: 3, properties: normalized } as never);
+  };
+
+  it("hides a volume that is not open (9999) and shows one without a known capacity (999)", () => {
+    expect(shown({ capacity: { "00:00-24:00": 40 } })).toBe(true);
+    expect(shown({ capacity: { "00:00-24:00": 999 } })).toBe(true);
+    expect(shown({ capacity: { "00:00-24:00": 9999 } })).toBe(false);
+    expect(shown({ capacity: { "00:00-06:00": 40, "06:00-24:00": 9999 } })).toBe(false);
   });
 });

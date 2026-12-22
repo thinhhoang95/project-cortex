@@ -1,5 +1,6 @@
 "use client";
 
+import { BookOpen, UserRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import ComplexityBottomControls from "@/components/ComplexityBottomControls";
@@ -12,14 +13,19 @@ import FlightTimeChart from "@/components/dynamic-rad/FlightTimeChart";
 import MapDisplayPanel, { type MapDisplay } from "@/components/dynamic-rad/MapDisplayPanel";
 import PlanPanel from "@/components/dynamic-rad/PlanPanel";
 import ResultsDialog from "@/components/dynamic-rad/ResultsDialog";
-import type { FlightMark } from "@/components/dynamic-rad/flightMarks";
+import { routesOfMarks, withMeasureMark, type FlightMark } from "@/components/dynamic-rad/flightMarks";
 import { RuleShapesContext, type DrawnRule } from "@/components/dynamic-rad/ruleShapeMarks";
-import { PANEL, Problem } from "@/components/dynamic-rad/ui";
+import { PANEL, Problem, Segmented } from "@/components/dynamic-rad/ui";
 import { errorText, useRadJob } from "@/components/dynamic-rad/useRadJob";
 import DraftsDialog from "@/components/drafts/DraftsDialog";
 import KeptChanges from "@/components/drafts/KeptChanges";
+import { useDirectiveBasket } from "@/components/reroute-scenarios/useDirectiveBasket";
 import { settleDraft, useDraftChoice } from "@/components/drafts/useDraftChoice";
+import { activeDirectives, basketFromDirectives } from "@/lib/directives";
+import { copyOf, EMPTY_FORM, formOf, type CustomForm } from "@/lib/customScenarios";
 import { editLine } from "@/lib/drafts";
+import CustomScenarioForm from "@/components/reroute-scenarios/CustomScenarioForm";
+import MyScenarios from "@/components/reroute-scenarios/MyScenarios";
 import ScenarioBasketPanel from "@/components/reroute-scenarios/ScenarioBasketPanel";
 import ScenarioDetailPanel from "@/components/reroute-scenarios/ScenarioDetailPanel";
 import { PlanAirspaceInfoPanel, PlanHotspotPanel } from "@/components/plan-day/PlanAirspacePanels";
@@ -53,27 +59,30 @@ import {
   rerouteScenarioApi,
   scenarioOfRule,
   type Activation,
+  type CustomScenario,
   type RerouteStatus,
   type Scenario,
 } from "@/lib/rerouteScenarios";
-import { isDrawn, type LegendKey } from "@/lib/ruleShapes";
+import { isDrawn, type LegendKey, type RuleShape } from "@/lib/ruleShapes";
 
-// The page of the published reroute scenarios. A scenario that is switched on is a rule edit for the RAD2 planner, so the
+// The page of the reroute scenarios: the published ones, and those that the user writes and keeps. A scenario that is switched on is a rule edit for the RAD2 planner, so the
 // map, the jobs and the results are those of the Dynamic RAD page; this page adds the scenarios and their basket. All
 // routes are the planner's, before and after.
 
 /** Scenarios that can be drawn on the map at once; one more takes the place of the oldest. */
 const MOST_SHAPES = 8;
+/** The drawing of the scenario that is being written; no scenario has this name. */
+const BEING_WRITTEN = "Scenario being written";
 const PREVIEW_MARK = "preview";
 const ALL_SHOWN: MapDisplay = { places: false, flights: true, before: true, after: true, names: true, times: true };
 const NO_FLIGHTS: Trajectory[] = [];
 const NO_PLACES: RadComponent[] = [];
 const WORDS = { one: "scenario", changes: "the scenarios" };
 /** What was laid over the base plan, for the head of the results: the scenarios, and the RAD rule edits if any. */
-function changesText(on: Activation[], rules: RuleEdit[]): string {
+function changesText(on: Activation[], directives: RuleEdit[], rules: RuleEdit[]): string {
   const scenarios = on.length ? `${activationsText(on)} UTC` : "";
   const edits = rules.length ? `${rules.length} RAD rule ${rules.length === 1 ? "edit" : "edits"} (${rules.map(editLine).join(", ")})` : "";
-  return [scenarios, edits].filter(Boolean).join(", and ");
+  return [scenarios, directives.map(editLine).join("; "), edits].filter(Boolean).join(", and ") || "Routes chosen flight by flight";
 }
 
 const PLAN_WORDS = { title: "Reroute scenarios", of: "Planner routes of", changes: "the scenarios" };
@@ -88,6 +97,7 @@ export default function RerouteScenariosPage() {
 function RerouteScenarios() {
   const resourceStateEpoch = useSimStore((state) => state.resourceStateEpoch);
   const basket = useScenarioBasket();
+  const closures = useDirectiveBasket();
 
   const [status, setStatus] = useState<RerouteStatus | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -97,6 +107,10 @@ function RerouteScenarios() {
   const [side, setSide] = useState<"after" | "before">("after");
   const [routes, setRoutes] = useState<Record<string, PlanTrajectories>>({});
   const [opened, setOpened] = useState<Scenario | null>(null);
+  const [list, setList] = useState<"published" | "mine">("published");
+  const [mine, setMine] = useState<CustomScenario[] | null>(null);
+  const [mineError, setMineError] = useState<string | null>(null);
+  const [writing, setWriting] = useState<{ key: number; form: CustomForm; replaces: CustomScenario | null; note: string | null } | null>(null);
   const [computeOpen, setComputeOpen] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
   const [result, setResult] = useState<ResultPayload | null>(null);
@@ -200,6 +214,7 @@ function RerouteScenarios() {
     () => (baseRoutes && editedRoutes ? changedRoutes(baseRoutes, editedRoutes) : { before: [], after: [] }),
     [baseRoutes, editedRoutes],
   );
+  const drawnRoutes = useMemo(() => routesOfMarks(changed, marks), [changed, marks]);
   // The store shifts the flights by the delays of the timeline, and gives them to the search box and the clock.
   const [tracks, setTracks] = useState<Trajectory[]>([]);
   useEffect(() => {
@@ -240,13 +255,18 @@ function RerouteScenarios() {
     asked.current = id;
     setShapeLoading(id);
     try {
-      const shape = await rerouteScenarioApi.shape(id);
+      const directive = useDirectiveBasket.getState().items.find((item) => item.id === id);
+      const found = await (directive ? rerouteScenarioApi.directiveShape(directive.edit) : rerouteScenarioApi.shape(id));
       if (asked.current !== id) return; // another one was asked for meanwhile
+      // the airports of a closure stand in the basket: that LG* has no place on the map is not worth a warning
+      const shape = directive ? { ...found, undrawn: found.undrawn.filter((name) => !/\((DEP|ARR)\)$/.test(name)) } : found;
       setDrawn((now) => [...now.filter((item) => item.shape.rule !== id).slice(1 - MOST_SHAPES), { shape, visible: true }]);
       if (shape.bounds) setFocus({ key: `${id} ${++focusCount.current}`, bounds: shape.bounds });
       if (!isDrawn(shape)) setShapeError(`Nothing that ${id} names has a place on the map.`);
     } catch (reason) {
-      if (asked.current === id) setShapeError(errorText(reason));
+      if (asked.current !== id) return;
+      setShapeError(errorText(reason));
+      setDrawn((now) => now.filter((item) => item.shape.rule !== id)); // an older drawing would not be the rule any more
     } finally {
       if (asked.current === id) {
         asked.current = null;
@@ -254,6 +274,16 @@ function RerouteScenarios() {
       }
     }
   }, []);
+  // the closures of a solution are on the map from the start
+  const opening = useRef(false);
+  useEffect(() => {
+    if (opening.current) return;
+    opening.current = true;
+    void (async () => {
+      const on = useDirectiveBasket.getState().items.filter((item) => item.enabled);
+      for (const item of on.slice(0, MOST_SHAPES)) await toggleShape(item.id, true);
+    })();
+  }, [toggleShape]);
   const shapeMarks = useMemo(
     () => ({ shown: new Set(drawn.map((item) => item.shape.rule)), loading: shapeLoading, toggle: (id: string) => void toggleShape(id) }),
     [drawn, shapeLoading, toggleShape],
@@ -263,6 +293,7 @@ function RerouteScenarios() {
   // -- the basket ----------------------------------------------------------------------------------------------------------
   const open = (scenario: Scenario) => {
     setOpened(scenario);
+    setWriting(null);
     setRightHidden(false);
     void toggleShape(scenario.scenario_id, true);
   };
@@ -274,11 +305,75 @@ function RerouteScenarios() {
   };
   const openById = async (id: string) => {
     try {
-      const found = (await rerouteScenarioApi.scenarios(id, false, 0)).scenarios.find((item) => item.scenario_id === id);
+      const found =
+        mine?.find((item) => item.scenario_id === id) ??
+        (await rerouteScenarioApi.scenarios(id, false, 0)).scenarios.find((item) => item.scenario_id === id) ??
+        (await rerouteScenarioApi.scenario(id)); // an earlier version of an own scenario is in no list
       if (found) open(found);
     } catch (reason) {
       setShapeError(errorText(reason));
     }
+  };
+
+  // -- the scenarios of the user --------------------------------------------------------------------------------------------
+  const loadMine = useCallback(async () => {
+    try {
+      setMine((await rerouteScenarioApi.custom()).scenarios);
+      setMineError(null);
+    } catch (reason) {
+      setMineError(errorText(reason));
+    }
+  }, []);
+  useEffect(() => {
+    void loadMine();
+  }, [loadMine]);
+  const writeCount = useRef(0);
+  const write = (form: CustomForm, replaces: CustomScenario | null = null, note: string | null = null) => {
+    setWriting({ key: ++writeCount.current, form, replaces, note });
+    setOpened(null);
+    setRightHidden(false);
+    setBasketSmall(true);
+    // the old drawing would lie under the one that follows the form
+    if (replaces) forgetShape(replaces.scenario_id);
+  };
+  const forgetShape = (id: string) => setDrawn((now) => now.filter((item) => item.shape.rule !== id));
+  const drawWritten = useCallback((shape: RuleShape | null) => {
+    setDrawn((now) => {
+      const others = now.filter((item) => item.shape.rule !== BEING_WRITTEN);
+      return shape && isDrawn(shape) ? [...others.slice(1 - MOST_SHAPES), { shape: { ...shape, rule: BEING_WRITTEN }, visible: true }] : others;
+    });
+    if (shape?.bounds) setFocus({ key: `${BEING_WRITTEN} ${shape.bounds.join()}`, bounds: shape.bounds }); // the map moves only when the areas change
+  }, []);
+  const copy = async (scenario: Scenario) => {
+    setShapeError(null);
+    try {
+      const [full, shape] = await Promise.all([rerouteScenarioApi.scenario(scenario.scenario_id), rerouteScenarioApi.shape(scenario.scenario_id)]);
+      const { form, flowLeftOut } = copyOf(full, shape);
+      write(form, null, flowLeftOut ? `The traffic of ${scenario.scenario_id} has a form that these fields cannot hold. Give it yourself; without it the closure is for all traffic.` : null);
+    } catch (reason) {
+      setShapeError(errorText(reason));
+    }
+  };
+  const saved = (scenario: CustomScenario) => {
+    const old = writing?.replaces?.scenario_id;
+    setWriting(null);
+    setList("mine");
+    setMine((now) => [scenario, ...(now ?? []).filter((item) => item.scenario_id !== scenario.scenario_id && item.scenario_id !== old)]);
+    // the basket goes on with the scenario as it is now, in the same window
+    const waiting = old && old !== scenario.scenario_id ? basket.items.find((item) => item.scenario_id === old) : undefined;
+    if (waiting) {
+      basket.replaceAll(basket.items.map((item) => (item === waiting ? { ...basketItem(scenario, waiting), enabled: waiting.enabled } : item)));
+    }
+    open(scenario);
+    void loadMine();
+  };
+  const deleteMine = async (scenario: CustomScenario) => {
+    const id = scenario.scenario_id;
+    await rerouteScenarioApi.deleteCustom(id);
+    setMine((now) => now?.filter((item) => item.scenario_id !== id) ?? null);
+    basket.remove(id);
+    forgetShape(id);
+    setOpened(null);
   };
 
   const activations = useMemo(() => activeActivations(basket.items), [basket.items]);
@@ -287,6 +382,8 @@ function RerouteScenarios() {
   const planRuleEdits = plan?.base ? plan.rule_edits : null;
   const keptEdits = useMemo(() => (keepRules && planRuleEdits ? planRuleEdits : []), [keepRules, planRuleEdits]);
   const keptKey = editsKey(keptEdits);
+  const directives = useMemo(() => activeDirectives(closures.items), [closures.items]);
+  const directivesKey = editsKey(directives);
   const existing =
     status?.plans.find(
       (item) =>
@@ -294,19 +391,25 @@ function RerouteScenarios() {
         item.counts_ready &&
         item.ready &&
         activationsKey(item.activations) === wantedKey &&
+        editsKey(item.directives) === directivesKey &&
         editsKey(item.rule_edits) === keptKey,
     ) ?? null;
   const previewed = useRef("");
   const check = (again = false) => {
     setComputeOpen(true);
-    const key = `${baseId} ${wantedKey} ${keptKey}`;
+    const key = `${baseId} ${wantedKey} ${directivesKey} ${keptKey}`;
     if (!baseId || (!again && previewed.current === key && preview.job?.status !== "failed" && !preview.error)) return;
     previewed.current = key;
     compute.reset();
-    void preview.start(() => rerouteScenarioApi.preview(baseId, activations, keptEdits));
+    void preview.start(() => rerouteScenarioApi.preview(baseId, activations, [...directives, ...keptEdits]));
   };
   const planActivations = plan?.base ? plan.activations : null;
-  const canReset = planActivations !== null && planActivations.length > 0 && activationsKey(planActivations) !== wantedKey;
+  const planDirectives = plan?.base ? plan.directives : null;
+  const canReset =
+    planActivations !== null &&
+    planDirectives !== null &&
+    planActivations.length + planDirectives.length > 0 &&
+    (activationsKey(planActivations) !== wantedKey || editsKey(planDirectives) !== directivesKey);
 
   // -- the effect of the plan on the map ----------------------------------------------------------------------------------
   const resultPlan = plan?.base ? plan.plan : null;
@@ -324,6 +427,13 @@ function RerouteScenarios() {
     return () => abort.abort();
   }, [resultAttempt, resultOpen, resultPlan]);
 
+  const showMeasure = (rule: string, label: string, ids: string[]) => {
+    setMarks((now) => withMeasureMark(now, rule, label, ids));
+    setLastMark(`measure ${rule} ${Date.now()}`); // the map moves there, also a second time
+    setSide("after");
+    setDisplay((now) => ({ ...now, flights: true, before: true, after: true }));
+    setResultOpen(false);
+  };
   const showFlight = (flightId: string) => {
     const track = tracks.find((item) => item.flightId === flightId);
     if (!track) return;
@@ -351,8 +461,8 @@ function RerouteScenarios() {
           selectedId={null}
           onSelect={() => undefined}
           outline={null}
-          changedBefore={side === "after" && display.before ? changed.before : undefined}
-          changedAfter={side === "after" && display.after ? changed.after : undefined}
+          changedBefore={side === "after" && display.before ? drawnRoutes.before : undefined}
+          changedAfter={side === "after" && display.after ? drawnRoutes.after : undefined}
           highlight={display.flights ? highlight : NO_FLIGHTS}
           fitKey={lastMark}
           showPlaces={false}
@@ -399,6 +509,13 @@ function RerouteScenarios() {
                 showShares={false}
               />
             )}
+            {planDirectives && planDirectives.length > 0 && (
+              <ul className="mt-2 max-h-24 space-y-0.5 overflow-y-auto text-[11px] text-white/70">
+                {planDirectives.map((edit) => (
+                  <li key={edit.rule_id}>{editLine(edit)}</li>
+                ))}
+              </ul>
+            )}
             {planActivations && planActivations.length > 0 && (
               <p className="mt-2 text-[11px] text-white/70">On in this plan: {activationsText(planActivations)} UTC.</p>
             )}
@@ -418,8 +535,31 @@ function RerouteScenarios() {
           )}
           {baseId && (
             <div className={`${PANEL} pointer-events-auto space-y-3 p-4`}>
-              <h2 className="text-base font-semibold">Published scenarios</h2>
-              <ScenariosPanel basket={basket.items} selectedId={opened?.scenario_id ?? null} onOpen={open} onAdd={add} onRemove={basket.remove} />
+              <h2 className="text-base font-semibold">Reroute scenarios</h2>
+              <Segmented
+                label="Which scenarios"
+                value={list}
+                onChange={setList}
+                options={[
+                  { value: "published", label: "Published", icon: BookOpen },
+                  { value: "mine", label: mine?.length ? `My scenarios (${mine.length})` : "My scenarios", icon: UserRound },
+                ]}
+              />
+              {list === "published" ? (
+                <ScenariosPanel basket={basket.items} selectedId={opened?.scenario_id ?? null} onOpen={open} onAdd={add} onRemove={basket.remove} />
+              ) : (
+                <MyScenarios
+                  scenarios={mine}
+                  error={mineError}
+                  onRetry={() => void loadMine()}
+                  onNew={() => write(EMPTY_FORM)}
+                  basket={basket.items}
+                  selectedId={opened?.scenario_id ?? null}
+                  onOpen={open}
+                  onAdd={add}
+                  onRemove={basket.remove}
+                />
+              )}
             </div>
           )}
         </div>
@@ -438,12 +578,37 @@ function RerouteScenarios() {
                   minimized={basketSmall}
                   onMinimize={setBasketSmall}
                   onToggle={basket.toggle}
-                  onToggleAll={basket.setAllEnabled}
+                  directives={{
+                    items: closures.items,
+                    onToggle: closures.toggle,
+                    onChange: (id, edit) => {
+                      closures.change(id, edit);
+                      void toggleShape(id, true); // the map shows the rule as it is now, or says why it cannot
+                    },
+                    onDelete: (id) => {
+                      closures.remove(id);
+                      setDrawn((now) => now.filter((item) => item.shape.rule !== id));
+                    },
+                  }}
+                  onToggleAll={(enabled) => {
+                    basket.setAllEnabled(enabled);
+                    closures.setAllEnabled(enabled);
+                  }}
                   onWindow={basket.setWindow}
                   onDelete={basket.remove}
                   onOpen={(id) => void openById(id)}
-                  onClear={basket.clear}
-                  onReset={canReset && planActivations ? () => basket.replaceAll(basketFromActivations(planActivations, basket.items)) : null}
+                  onClear={() => {
+                    basket.clear();
+                    closures.clear();
+                  }}
+                  onReset={
+                    canReset && planActivations && planDirectives
+                      ? () => {
+                          basket.replaceAll(basketFromActivations(planActivations, basket.items));
+                          closures.replaceAll(basketFromDirectives(planDirectives));
+                        }
+                      : null
+                  }
                   kept={
                     <KeptChanges
                       what="RAD rule edits"
@@ -461,6 +626,19 @@ function RerouteScenarios() {
               <div className="pointer-events-auto shrink-0 empty:hidden">
                 <PlanAirspaceInfoPanel day={planDay} />
               </div>
+              {writing && (
+                <div className="pointer-events-auto">
+                  <CustomScenarioForm
+                    key={writing.key}
+                    start={writing.form}
+                    replaces={writing.replaces}
+                    note={writing.note}
+                    onShape={drawWritten}
+                    onSaved={saved}
+                    onClose={() => setWriting(null)}
+                  />
+                </div>
+              )}
               {opened && (
                 <div className="pointer-events-auto">
                   <ScenarioDetailPanel
@@ -472,6 +650,9 @@ function RerouteScenarios() {
                     onAdd={add}
                     onRemove={basket.remove}
                     onClose={() => setOpened(null)}
+                    onCopy={(scenario) => void copy(scenario)}
+                    onChange={(scenario) => write(formOf(scenario.custom), scenario)}
+                    onDelete={deleteMine}
                   />
                 </div>
               )}
@@ -486,7 +667,7 @@ function RerouteScenarios() {
               <MapDisplayPanel
                 display={display}
                 onDisplay={setDisplay}
-                changed={plan?.base && side === "after" ? { before: changed.before.length, after: changed.after.length } : null}
+                changed={plan?.base && side === "after" ? { before: drawnRoutes.before.length, after: drawnRoutes.after.length } : null}
                 marks={marks}
                 drawn={highlight.length}
                 finding={null}
@@ -538,7 +719,7 @@ function RerouteScenarios() {
           preview={{ job: preview.job, error: preview.error, onRetry: () => check(true) }}
           compute={{ job: compute.job, error: compute.error, onCancel: () => void compute.cancel() }}
           onCompute={(label, flights) => {
-            if (baseId) void compute.start(() => rerouteScenarioApi.compute(baseId, activations, label, flights, keptEdits));
+            if (baseId) void compute.start(() => rerouteScenarioApi.compute(baseId, activations, label, flights, [...directives, ...keptEdits]));
           }}
           onShowFlights={(ids) => {
             setMarks([{ key: PREVIEW_MARK, label: "affected by the scenarios", ids }]);
@@ -566,8 +747,9 @@ function RerouteScenarios() {
           routes={changed}
           callsigns={callsigns}
           onShowFlight={showFlight}
+          onShowMeasure={showMeasure}
           title="Effect of the scenarios"
-          what={planActivations ? changesText(planActivations, planRuleEdits ?? []) : undefined}
+          what={planActivations ? changesText(planActivations, planDirectives ?? [], planRuleEdits ?? []) : undefined}
           volumes={resultPlan ? <TvDemandEffect key={resultPlan} plan={resultPlan} what="the scenarios" /> : undefined}
         />
       </main>

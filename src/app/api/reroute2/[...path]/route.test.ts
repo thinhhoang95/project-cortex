@@ -43,6 +43,7 @@ describe("/api/reroute2", () => {
     expect(upstream.mock.calls[0][1]).toMatchObject({ method: "POST", body });
 
     expect((await POST(request("preview", { method: "POST", body: "{}" }), context("preview"))).status).toBe(200);
+    expect((await POST(request("directive_shape", { method: "POST", body: "{}" }), context("directive_shape"))).status).toBe(200);
   });
 
   it("knows no other path", async () => {

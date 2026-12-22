@@ -6,6 +6,7 @@ import type {
 import type { FlowInputPayload } from "@/lib/flow-input";
 import type { ResourceStateHistoryCommitRequest } from "@/lib/resourceStates";
 import { buildUniqueCallsignIndex } from "@/lib/flightIdentity";
+import { getRegulationFlightIds, getRegulationTargetCount } from "@/lib/regulationTargets";
 import { minutesToHHMM } from "@/lib/time";
 
 type RegulationCommitDraft = {
@@ -103,6 +104,21 @@ export function buildCommitDelayMinutesMap(
   return normalized;
 }
 
+/** The regulations as the moves history and the network solutions keep them. */
+export function committedRegulations(regulations: RegulationCommitDraft[] | null | undefined) {
+  return (regulations ?? []).map((regulation, index) => {
+    const flightIds = getRegulationFlightIds(regulation);
+    return {
+      order: index + 1,
+      traffic_volume: String(regulation?.trafficVolume ?? "").trim() || null,
+      rate: Number.isFinite(Number(regulation?.rate)) ? Number(regulation.rate) : null,
+      time_window: formatRegulationWindow(regulation?.activeTimeWindowFrom, regulation?.activeTimeWindowTo),
+      num_target_flights: getRegulationTargetCount(regulation),
+      flight_ids: flightIds,
+    };
+  });
+}
+
 export function buildRegulationCommitLabel(
   regulations: RegulationCommitDraft[],
 ): string {
@@ -184,22 +200,7 @@ export function buildResourceStateHistoryCommitFromSimulation({
     metadata: {
       source: "regulation_results",
       num_regulations: Array.isArray(regulations) ? regulations.length : 0,
-      regulations: (regulations ?? []).map((regulation, index) => ({
-        order: index + 1,
-        traffic_volume: String(regulation?.trafficVolume ?? "").trim() || null,
-        rate: Number.isFinite(Number(regulation?.rate))
-          ? Number(regulation.rate)
-          : null,
-        time_window: formatRegulationWindow(
-          regulation?.activeTimeWindowFrom,
-          regulation?.activeTimeWindowTo,
-        ),
-        num_target_flights: Array.isArray(regulation?.flightIds)
-          ? regulation.flightIds.filter((value) => String(value ?? "").trim().length > 0).length
-          : Array.isArray(regulation?.flightCallsigns)
-            ? regulation.flightCallsigns.filter((value) => String(value ?? "").trim().length > 0).length
-            : 0,
-      })),
+      regulations: committedRegulations(regulations),
     },
     delays_min: delaysMin,
   };

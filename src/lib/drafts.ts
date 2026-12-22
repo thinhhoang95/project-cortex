@@ -1,8 +1,9 @@
 import { backendApi, basketKey, EDIT_LABELS, type RuleEdit } from "@/lib/dynamicRad";
+import { directiveLine, directiveOf, isDirective } from "@/lib/directives";
 import type { Activation } from "@/lib/rerouteScenarios";
 
 // A draft is a stored plan: a base plan, or a base plan with changes laid over it. The changes are RAD rule edits
-// (Dynamic RAD page) and reroute scenarios switched on (Reroute Scenarios page). One draft may hold both, so each page
+// (Dynamic RAD page), and on the Reroute Scenarios page scenarios switched on and free reroute directives. One draft may hold both, so each page
 // keeps the changes of the other page when it computes a new draft. The backend is `server_tailwind.drafts`.
 
 export type DraftPartKey = "routes" | "map" | "complexity" | "demand" | "panels";
@@ -24,6 +25,7 @@ export interface Draft {
   flights: number | null;
   affected: number | null;
   activations: Activation[];
+  directives: RuleEdit[];
   rule_edits: RuleEdit[];
   parts: DraftPart[];
   /** Room on the disk of the server, in MB: all of it, and per part. */
@@ -68,12 +70,13 @@ export function activationOf(edit: RuleEdit): Activation | null {
   return { scenario_id: rule[1], start: window[1], end: window[2] };
 }
 
-export function scenarioEdits(edits: RuleEdit[]): RuleEdit[] {
-  return edits.filter((edit) => activationOf(edit) !== null);
+/** The edits of the Reroute Scenarios page: scenarios and free reroute directives. */
+export function rerouteEdits(edits: RuleEdit[]): RuleEdit[] {
+  return edits.filter((edit) => activationOf(edit) !== null || isDirective(edit));
 }
 
 export function ruleEdits(edits: RuleEdit[]): RuleEdit[] {
-  return edits.filter((edit) => activationOf(edit) === null);
+  return edits.filter((edit) => activationOf(edit) === null && !isDirective(edit));
 }
 
 /** `own` with the edits of `kept` that it does not replace, in the order of the edit basket (annex, then rule). */
@@ -85,6 +88,8 @@ export function mergeEdits(own: RuleEdit[], kept: RuleEdit[]): RuleEdit[] {
 
 /** One change in a few words: "Cancelled 2B LS2863", "Scenario RN1LFSIK 12:00–16:00". */
 export function editLine(edit: RuleEdit): string {
+  const directive = directiveOf(edit);
+  if (directive) return directiveLine(directive);
   const on = activationOf(edit);
   return on ? activationLine(on) : `${EDIT_LABELS[edit.op]} ${edit.annex.replace("_", " ")} ${ruleId(edit)}`;
 }

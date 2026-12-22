@@ -814,6 +814,7 @@ export const GROUP_REASONS: Record<string, string> = {
   A: "its route breaks the edited rule, or could not be checked against it",
   B: "the old rule turned down one of its routes",
   C: "the edit may open a shorter route",
+  F: "REROUTE 2F chose another route for it; no directive closes its old route",
 };
 
 // -- text ------------------------------------------------------------------------------------------------------------------

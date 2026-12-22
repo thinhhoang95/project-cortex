@@ -4,6 +4,7 @@ import { createContext, useContext } from "react";
 
 import { FLIGHTS_ICON, Waiting } from "@/components/dynamic-rad/ui";
 import { formatCount } from "@/lib/dynamicRad";
+import type { Trajectory } from "@/lib/models";
 
 // The flights behind a number of flights, drawn on the map. Every "N flights" of a rule or of a place is a button that
 // puts them there and takes them away again; the page keeps what is shown.
@@ -16,6 +17,22 @@ export interface FlightMark {
   key: string;
   label: string;
   ids: string[];
+}
+
+const MEASURE = "measure|";
+
+/** The flights of one change of the draft. While they are on the map, the old and new routes are drawn for them alone. */
+export function withMeasureMark(marks: FlightMark[], rule: string, label: string, ids: string[]): FlightMark[] {
+  return [...marks.filter((mark) => !mark.key.startsWith(MEASURE)), { key: `${MEASURE}${rule}`, label, ids }];
+}
+
+/** The old and new routes to draw: all of the draft, or those of the change that was brought out. */
+export function routesOfMarks(routes: { before: Trajectory[]; after: Trajectory[] }, marks: FlightMark[]) {
+  const mark = marks.find((item) => item.key.startsWith(MEASURE));
+  if (!mark) return routes;
+  const ids = new Set(mark.ids);
+  const own = (tracks: Trajectory[]) => tracks.filter((track) => ids.has(track.flightId));
+  return { before: own(routes.before), after: own(routes.after) };
 }
 
 export function flightKey(target: FlightTarget): string {
