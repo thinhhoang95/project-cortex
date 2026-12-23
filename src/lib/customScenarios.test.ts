@@ -28,8 +28,8 @@ describe("custom scenarios", () => {
 
   it("goes on in the basket under the id of its new version", () => {
     const old = basketItem({ ...SCENARIO, scenario_id: "USR_X" }, { start: "06:00", end: "22:00" });
-    const now = basketItem({ ...SCENARIO, scenario_id: "USR_X_V2" }, old);
-    expect([now.scenario_id, now.start, now.end]).toEqual(["USR_X_V2", "06:00", "22:00"]);
+    const now = basketItem({ ...SCENARIO, scenario_id: "USR_X_V2" }, old.windows[0]);
+    expect([now.scenario_id, now.windows]).toEqual(["USR_X_V2", [{ start: "06:00", end: "22:00" }]]);
   });
 
   it("puts a suggested name in the place of the one being typed", () => {

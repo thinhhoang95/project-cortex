@@ -92,7 +92,8 @@ export function DemandEffect({ effect, what, note }: { effect: TvEffect; what: s
   const [viewTo, setViewTo] = useState("23:59");
   const [sortMode, setSortMode] = useState<OccupancyPrePostSortMode>("abs_change");
   const { network, occupancy } = effect;
-  const scenarios = Object.keys(effect.activations ?? {});
+  // one card for each scenario; its windows are `ID`, `ID@2`, ... and share the volumes of the areas
+  const scenarios = Object.keys(effect.activations ?? {}).filter((id) => !id.includes("@"));
   const hot = useMemo(
     () => ({
       new_hotspots: occupancy.new_hotspots,
@@ -208,20 +209,24 @@ export function DemandEffect({ effect, what, note }: { effect: TvEffect; what: s
 }
 
 function ScenarioSides({ id, effect }: { id: string; effect: TvEffect }) {
-  const did = effect.activations[id];
+  const windows = Object.entries(effect.activations)
+    .filter(([key]) => key.split("@")[0] === id)
+    .map(([, did]) => did)
+    .sort((a, b) => a.window[0].localeCompare(b.window[0]));
   return (
     <div className="rounded-xl border border-white/10 bg-slate-900/40 p-3 text-xs">
       <p className="text-sm">
         <span className="font-mono font-semibold">{id}</span>{" "}
-        <span className={MUTED}>
-          on {did.window[0]}–{did.window[1]} UTC
-        </span>
+        <span className={MUTED}>on {windows.map((did) => `${did.window[0]}–${did.window[1]}`).join(" and ")} UTC</span>
       </p>
-      <p className={`mt-1 ${MUTED}`}>
-        {formatCount(did.rerouted_that_were_in_offload_in_window)} rerouted flights were in an off-load area in that time:{" "}
-        {formatCount(did.of_them_now_in_an_onload_area)} now pass an on-load area, {formatCount(did.of_them_still_in_offload_in_window)} are still
-        in an off-load area.
-      </p>
+      {windows.map((did) => (
+        <p key={did.window[0]} className={`mt-1 ${MUTED}`}>
+          {windows.length > 1 && `${did.window[0]}–${did.window[1]}: `}
+          {formatCount(did.rerouted_that_were_in_offload_in_window)} rerouted flights were in an off-load area in that time:{" "}
+          {formatCount(did.of_them_now_in_an_onload_area)} now pass an on-load area, {formatCount(did.of_them_still_in_offload_in_window)} are
+          still in an off-load area.
+        </p>
+      ))}
       <div className="mt-2 grid grid-cols-2 gap-2">
         <Side icon={ArrowUpFromLine} label="Off-load" tone="text-red-200" group={effect.groups[`${id}.offload`]} />
         <Side icon={ArrowDownToLine} label="On-load" tone="text-emerald-200" group={effect.groups[`${id}.onload`]} />

@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, ListChecks, LoaderCircle, RotateCcw, ShoppingBasket, ToggleLeft, ToggleRight, Trash2, Undo2 } from "lucide-react";
+import { Clock, ListChecks, LoaderCircle, Plus, RotateCcw, ShoppingBasket, ToggleLeft, ToggleRight, Trash2, Undo2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import DirectiveItem from "@/components/reroute-scenarios/DirectiveItem";
@@ -9,7 +9,7 @@ import MinimizedPanel, { MinimizeButton } from "@/components/MinimizedPanel";
 import { BUTTON, MUTED, PANEL, PRIMARY, Switch, Waiting } from "@/components/dynamic-rad/ui";
 import { directiveOf, directiveProblem, type DirectiveBasketItem } from "@/lib/directives";
 import type { RuleEdit } from "@/lib/dynamicRad";
-import { clockOf, minutesOf, windowProblem, type ScenarioBasketItem } from "@/lib/rerouteScenarios";
+import { clockOf, itemUsable, minutesOf, windowProblems, type ScenarioBasketItem, type TimeWindow } from "@/lib/rerouteScenarios";
 
 type Props = {
   items: ScenarioBasketItem[];
@@ -19,7 +19,9 @@ type Props = {
   onMinimize: (minimized: boolean) => void;
   onToggle: (scenarioId: string) => void;
   onToggleAll: (enabled: boolean) => void;
-  onWindow: (scenarioId: string, window: { start?: string; end?: string }) => void;
+  onWindow: (scenarioId: string, index: number, window: Partial<TimeWindow>) => void;
+  onAddWindow: (scenarioId: string) => void;
+  onRemoveWindow: (scenarioId: string, index: number) => void;
   onDelete: (scenarioId: string) => void;
   onOpen: (scenarioId: string) => void;
   onClear: () => void;
@@ -56,16 +58,16 @@ function TimeField({ value, label, onChange }: { value: string; label: string; o
   );
 }
 
-/** The reroute scenarios that are simulated together, each with the time it is on. */
+/** The reroute scenarios that are simulated together, each with the times it is on. */
 export default function ScenarioBasketPanel(props: Props) {
-  const { items, directives, minimized, onMinimize, onToggle, onToggleAll, onWindow, onDelete, onOpen, onClear, onReset, kept, onCheck, running, onShowRun } = props;
+  const { items, directives, minimized, onMinimize, onToggle, onToggleAll, onWindow, onAddWindow, onRemoveWindow, onDelete, onOpen, onClear, onReset, kept, onCheck, running, onShowRun } = props;
   const [asking, setAsking] = useState(false);
   const count = items.length + directives.items.length;
   const on = items.filter((item) => item.enabled);
   const closed = directives.items.filter((item) => item.enabled);
   const onCount = on.length + closed.length;
   const usable =
-    on.filter((item) => !windowProblem(item.start, item.end)).length +
+    on.filter(itemUsable).length +
     closed.filter((item) => {
       const directive = directiveOf(item.edit);
       return !directive || !directiveProblem(directive);
@@ -88,11 +90,11 @@ export default function ScenarioBasketPanel(props: Props) {
         <MinimizeButton label="Minimize the basket" onClick={() => onMinimize(true)} className="ml-auto" />
       </div>
       {!count && (
-        <p className={`mt-2 text-sm ${MUTED}`}>Add scenarios from the list and give each the time it is on. Nothing is simulated until you say so.</p>
+        <p className={`mt-2 text-sm ${MUTED}`}>Add scenarios from the list and give each the times it is on. Nothing is simulated until you say so.</p>
       )}
       <ul className="modal-scrollbar mt-2 max-h-72 divide-y divide-white/10 overflow-y-auto">
         {items.map((item) => {
-          const problem = windowProblem(item.start, item.end);
+          const problems = windowProblems(item.windows);
           return (
             <li key={item.scenario_id} className="py-2.5">
               <div className="flex items-center gap-2">
@@ -104,15 +106,42 @@ export default function ScenarioBasketPanel(props: Props) {
                     </button>
                     <RuleShapeButton rule={item.scenario_id} />
                   </p>
-                  <p className="mt-1 flex items-center gap-1.5 text-xs">
-                    <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-white/60" />
-                    <span className="sr-only">On from</span>
-                    <TimeField value={item.start} label={`${item.scenario_id} is on from (UTC, HH:MM)`} onChange={(start) => onWindow(item.scenario_id, { start })} />
-                    <span className={MUTED}>to</span>
-                    <TimeField value={item.end} label={`${item.scenario_id} is on until (UTC, HH:MM; 24:00 is the end of the day)`} onChange={(end) => onWindow(item.scenario_id, { end })} />
-                    <span className={MUTED}>UTC</span>
-                  </p>
-                  {problem && <p className="mt-1 text-[11px] text-amber-200">{problem}</p>}
+                  {item.windows.map((window, index) => {
+                    const which = item.windows.length > 1 ? `${item.scenario_id}, window ${index + 1},` : item.scenario_id;
+                    return (
+                      <div key={index}>
+                        <p className="mt-1 flex items-center gap-1.5 text-xs">
+                          <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-white/60" />
+                          <span className="sr-only">On from</span>
+                          <TimeField value={window.start} label={`${which} is on from (UTC, HH:MM)`} onChange={(start) => onWindow(item.scenario_id, index, { start })} />
+                          <span className={MUTED}>to</span>
+                          <TimeField value={window.end} label={`${which} is on until (UTC, HH:MM; 24:00 is the end of the day)`} onChange={(end) => onWindow(item.scenario_id, index, { end })} />
+                          <span className={MUTED}>UTC</span>
+                          {item.windows.length > 1 && (
+                            <button
+                              type="button"
+                              title={`Remove window ${index + 1} of ${item.scenario_id}`}
+                              aria-label={`Remove window ${index + 1} of ${item.scenario_id}`}
+                              onClick={() => onRemoveWindow(item.scenario_id, index)}
+                              className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                            >
+                              <X aria-hidden="true" className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </p>
+                        {problems[index] && <p className="mt-1 text-[11px] text-amber-200">{problems[index]}</p>}
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => onAddWindow(item.scenario_id)}
+                    aria-label={`Add a time window to ${item.scenario_id}`}
+                    className="mt-1 flex items-center gap-1 text-[11px] text-white/60 hover:text-white"
+                  >
+                    <Plus aria-hidden="true" className="h-3 w-3" />
+                    Add a time window
+                  </button>
                 </div>
                 <button
                   type="button"

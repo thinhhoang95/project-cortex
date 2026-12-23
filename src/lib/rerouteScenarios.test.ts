@@ -9,8 +9,10 @@ import {
   clockOf,
   defaultWindow,
   minutesOf,
+  nextWindow,
   scenarioOfRule,
   windowProblem,
+  windowProblems,
   type Scenario,
   type ScenarioBasketItem,
 } from "@/lib/rerouteScenarios";
@@ -53,6 +55,31 @@ describe("windows of a scenario", () => {
 });
 
 describe("the reroute basket", () => {
+  const twice = { ...item("RN1", "13:00", "16:00"), windows: [{ start: "13:00", end: "16:00" }, { start: "08:00", end: "09:00" }] };
+
+  it("asks for every window of a scenario, in the order of the day, and takes them back", () => {
+    const active = activeActivations([twice]);
+    expect(active).toEqual([
+      { scenario_id: "RN1", start: "08:00", end: "09:00" },
+      { scenario_id: "RN1", start: "13:00", end: "16:00" },
+    ]);
+    const back = basketFromActivations(active);
+    expect(back).toHaveLength(1);
+    expect(back[0].windows).toEqual([{ start: "08:00", end: "09:00" }, { start: "13:00", end: "16:00" }]);
+  });
+
+  it("refuses windows that overlap, and lets one begin where the other ends", () => {
+    expect(windowProblems([{ start: "08:00", end: "10:00" }, { start: "10:00", end: "11:00" }])).toEqual(["", ""]);
+    const overlap = [{ start: "08:00", end: "10:00" }, { start: "09:00", end: "11:00" }];
+    expect(windowProblems(overlap).every(Boolean)).toBe(true);
+    expect(activeActivations([{ ...twice, windows: overlap }])).toEqual([]);
+  });
+
+  it("proposes the next window after the others", () => {
+    expect(nextWindow(twice.windows)).toEqual({ start: "17:00", end: "18:00" });
+    expect(nextWindow([{ start: "20:00", end: "24:00" }])).toEqual({ start: "", end: "" });
+  });
+
   it("asks for the scenarios that are on, in a fixed order", () => {
     const basket = [item("RR9", "10:00", "12:00"), item("RN1", "9:00", "11:00"), item("RR2", "10:00", "12:00", false), item("RR3", "12:00", "10:00")];
     const active = activeActivations(basket);
@@ -66,12 +93,13 @@ describe("the reroute basket", () => {
 
   it("comes back from the scenarios of a plan, with what it knew of them", () => {
     const back = basketFromActivations([{ scenario_id: "RN1", start: "08:00", end: "09:00" }, { scenario_id: "NEW", start: "01:00", end: "02:00" }], [item("RN1", "10:00", "12:00", false)]);
-    expect(back[0]).toMatchObject({ scenario_id: "RN1", start: "08:00", end: "09:00", enabled: true, origin: "from LEBL" });
+    expect(back[0]).toMatchObject({ scenario_id: "RN1", windows: [{ start: "08:00", end: "09:00" }], enabled: true, origin: "from LEBL" });
     expect(back[1]).toMatchObject({ scenario_id: "NEW", origin: "", offload: [] });
   });
 
   it("names the scenario behind the rule that switches it on", () => {
     expect(scenarioOfRule("RR2_RN1LFSIK")).toBe("RN1LFSIK");
+    expect(scenarioOfRule("RR2_RN1LFSIK@2")).toBe("RN1LFSIK (window 2)");
     expect(scenarioOfRule("LF3726")).toBe("LF3726");
   });
 });

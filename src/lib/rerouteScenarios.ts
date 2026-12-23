@@ -138,7 +138,15 @@ export const rerouteScenarioApi = {
 };
 
 // -- the basket -----------------------------------------------------------------------------------------------------------
-export interface ScenarioBasketItem extends Activation {
+export interface TimeWindow {
+  start: string;
+  end: string;
+}
+
+/** A scenario of the basket, once, with every window it is on. */
+export interface ScenarioBasketItem {
+  scenario_id: string;
+  windows: TimeWindow[];
   enabled: boolean;
   origin: string;
   destination: string;
@@ -148,9 +156,11 @@ export interface ScenarioBasketItem extends Activation {
 
 const RULE_PREFIX = "RR2_";
 
-/** The scenario behind the rule that switches it on (`RR2_<id>`); any other rule keeps its name. */
+/** The scenario behind the rule that switches it on (`RR2_<id>`, `RR2_<id>@2` for its second window); any other rule keeps its name. */
 export function scenarioOfRule(ruleId: string): string {
-  return ruleId.startsWith(RULE_PREFIX) ? ruleId.slice(RULE_PREFIX.length) : ruleId;
+  if (!ruleId.startsWith(RULE_PREFIX)) return ruleId;
+  const [scenario, window] = ruleId.slice(RULE_PREFIX.length).split("@");
+  return window ? `${scenario} (window ${window})` : scenario;
 }
 
 /** Minutes of the day of `HH:MM`; null for anything else. */
@@ -174,6 +184,29 @@ export function windowProblem(start: string, end: string): string {
   return a < b ? "" : "The window must end after it starts, within the day.";
 }
 
+/** What is wrong with each window of a scenario: its times, or that it shares time with another one. */
+export function windowProblems(windows: TimeWindow[]): string[] {
+  const own = windows.map((window) => windowProblem(window.start, window.end));
+  return windows.map((window, index) => {
+    if (own[index]) return own[index];
+    const overlaps = windows.some(
+      (other, at) => at !== index && !own[at] && minutesOf(window.start)! < minutesOf(other.end)! && minutesOf(other.start)! < minutesOf(window.end)!,
+    );
+    return overlaps ? "This window overlaps another one of the scenario." : "";
+  });
+}
+
+export function itemUsable(item: ScenarioBasketItem): boolean {
+  return item.windows.length > 0 && windowProblems(item.windows).every((problem) => !problem);
+}
+
+/** The window that is added after the others: an hour, an hour after the latest end. Empty when the day has no room for it. */
+export function nextWindow(windows: TimeWindow[]): TimeWindow {
+  const latest = Math.max(0, ...windows.map((window) => minutesOf(window.end) ?? 0));
+  const start = Math.min(latest + 60, 23 * 60);
+  return start < latest ? { start: "", end: "" } : { start: clockOf(start), end: clockOf(start + 60) };
+}
+
 const WINDOW_MINUTES = 4 * 60;
 
 /** The window a scenario gets when it is put in the basket: from the hour of the clock `t` (seconds), four hours long. */
@@ -185,15 +218,17 @@ export function defaultWindow(t: number): { start: string; end: string } {
 export function basketItem(scenario: Scenario, window: { start: string; end: string }): ScenarioBasketItem {
   const { scenario_id, origin, destination, offload, onload } = scenario;
   const { start, end } = window; // and nothing else of it: a basket item may be given here
-  return { scenario_id, start, end, enabled: true, origin, destination, offload, onload };
+  return { scenario_id, windows: [{ start, end }], enabled: true, origin, destination, offload, onload };
 }
 
-/** The scenarios that are on and have a usable window, as the backend takes them. Sorted, so that the same basket always asks for the same plan. */
+/** The windows of the scenarios that are on and have usable windows, as the backend takes them. Sorted, so that the same basket always asks for the same plan. */
 export function activeActivations(items: ScenarioBasketItem[]): Activation[] {
   return items
-    .filter((item) => item.enabled && !windowProblem(item.start, item.end))
-    .map(({ scenario_id, start, end }) => ({ scenario_id, start: clockOf(minutesOf(start) ?? 0), end: clockOf(minutesOf(end) ?? 0) }))
-    .sort((a, b) => (a.scenario_id < b.scenario_id ? -1 : a.scenario_id > b.scenario_id ? 1 : 0));
+    .filter((item) => item.enabled && itemUsable(item))
+    .flatMap(({ scenario_id, windows }) =>
+      windows.map(({ start, end }) => ({ scenario_id, start: clockOf(minutesOf(start) ?? 0), end: clockOf(minutesOf(end) ?? 0) })),
+    )
+    .sort((a, b) => (a.scenario_id < b.scenario_id ? -1 : a.scenario_id > b.scenario_id ? 1 : a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
 }
 
 export function activationsKey(activations: Activation[]): string {
@@ -205,9 +240,10 @@ export function activationsKey(activations: Activation[]): string {
 
 /** Basket items from the scenarios of a stored plan. The columns of the workbook are not in the plan and stay empty. */
 export function basketFromActivations(activations: Activation[], known: ScenarioBasketItem[] = []): ScenarioBasketItem[] {
-  return activations.map((item) => {
-    const old = known.find((other) => other.scenario_id === item.scenario_id);
-    return { origin: "", destination: "", offload: [], onload: [], ...old, ...item, enabled: true };
+  return [...new Set(activations.map((item) => item.scenario_id))].map((scenario_id) => {
+    const old = known.find((other) => other.scenario_id === scenario_id);
+    const windows = activations.filter((item) => item.scenario_id === scenario_id).map(({ start, end }) => ({ start, end }));
+    return { origin: "", destination: "", offload: [], onload: [], ...old, scenario_id, windows, enabled: true };
   });
 }
 

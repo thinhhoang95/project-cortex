@@ -359,10 +359,11 @@ function RerouteScenarios() {
     setWriting(null);
     setList("mine");
     setMine((now) => [scenario, ...(now ?? []).filter((item) => item.scenario_id !== scenario.scenario_id && item.scenario_id !== old)]);
-    // the basket goes on with the scenario as it is now, in the same window
+    // the basket goes on with the scenario as it is now, in the same windows
     const waiting = old && old !== scenario.scenario_id ? basket.items.find((item) => item.scenario_id === old) : undefined;
     if (waiting) {
-      basket.replaceAll(basket.items.map((item) => (item === waiting ? { ...basketItem(scenario, waiting), enabled: waiting.enabled } : item)));
+      const { windows, enabled } = waiting;
+      basket.replaceAll(basket.items.map((item) => (item === waiting ? { ...basketItem(scenario, windows[0] ?? { start: "", end: "" }), windows, enabled } : item)));
     }
     open(scenario);
     void loadMine();
@@ -595,6 +596,8 @@ function RerouteScenarios() {
                     closures.setAllEnabled(enabled);
                   }}
                   onWindow={basket.setWindow}
+                  onAddWindow={basket.addWindow}
+                  onRemoveWindow={basket.removeWindow}
                   onDelete={basket.remove}
                   onOpen={(id) => void openById(id)}
                   onClear={() => {

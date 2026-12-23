@@ -55,7 +55,7 @@ export const draftsApi = {
 };
 
 // -- the two kinds of change in one edit list ----------------------------------------------------------------------------------
-const SCENARIO_RULE = /^RR2_(.+)$/;
+const SCENARIO_RULE = /^RR2_([^@]+)(?:@\d+)?$/; // `@2`: the second window of the scenario
 const WINDOW = /^(\d\d:\d\d)-(\d\d:\d\d) \(.*\)$/;
 
 function ruleId(edit: RuleEdit): string {
